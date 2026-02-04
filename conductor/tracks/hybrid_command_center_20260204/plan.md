@@ -2,15 +2,15 @@
 
 This plan outlines the steps to implement the multi-modal React HUD and the supporting backend infrastructure.
 
-## Phase 1: Foundation and Environment Setup
+## Phase 1: Foundation and Environment Setup [checkpoint: 990246c]
 - [x] **Task: Scaffold React Frontend**
     - Create a new React project (using Vite or similar) within the repository.
     - Configure Tailwind CSS.
     - Set up the basic layout shell.
-- [~] **Task: Update Go Backend for React Embedding**
+- [x] **Task: Update Go Backend for React Embedding**
     - Modify `cmd/vigilance/main.go` to serve the React build from `dist/` or equivalent.
     - Ensure the existing SSE and static endpoints are compatible.
-- [ ] **Task: Conductor - User Manual Verification 'Phase 1: Foundation and Environment Setup' (Protocol in workflow.md)**
+- [x] **Task: Conductor - User Manual Verification 'Phase 1: Foundation and Environment Setup' (Protocol in workflow.md)**
 
 ## Phase 2: Polymorphic Intent Bus (Backend)
 - [ ] **Task: Update Models for Multi-Modal Intent**
