@@ -12,7 +12,7 @@ This plan outlines the steps to implement the multi-modal React HUD and the supp
     - Ensure the existing SSE and static endpoints are compatible.
 - [x] **Task: Conductor - User Manual Verification 'Phase 1: Foundation and Environment Setup' (Protocol in workflow.md)**
 
-## Phase 2: Polymorphic Intent Bus (Backend) [checkpoint: d0edead]
+## Phase 2: Polymorphic Intent Bus (Backend) [checkpoint: 4fff0e5]
 - [x] **Task: Update Models for Multi-Modal Intent**
     - [x] Write tests for new `Target` models (Spatial vs. Buffer).
     - [x] Update `pkg/models/models.go` to include `TargetType`, `Line`, `Col`, and `File`.
@@ -24,20 +24,20 @@ This plan outlines the steps to implement the multi-modal React HUD and the supp
     - [x] Add `/ws` endpoint to the Go server for low-latency visual data.
 - [x] **Task: Conductor - User Manual Verification 'Phase 2: Polymorphic Intent Bus (Backend)' (Protocol in workflow.md)**
 
-## Phase 3: The Hybrid Sector Component (Frontend)
-- [~] **Task: Create Split-Pane Tile Component**
-    - [ ] Write Vitest/Testing Library tests for pane toggle and resizing logic.
-    - [ ] Implement the `HybridSector` component with Video and Code panes.
-- [ ] **Task: Implement Tactical Visual Language**
-    - [ ] Write tests for color mapping (Action Type -> Hue).
-    - [ ] Implement Tailwind styles for Cyan (Inspect), Amber (Modify), and Red (Conflict).
-- [ ] **Task: Implement Latency FX**
-    - [ ] Write tests for jitter/stale state detection.
-    - [ ] Implement Blur/Static overlays based on stream metadata.
-- [ ] **Task: Conductor - User Manual Verification 'Phase 3: The Hybrid Sector Component (Frontend)' (Protocol in workflow.md)**
+## Phase 3: The Hybrid Sector Component (Frontend) [checkpoint: 4fff0e5]
+- [x] **Task: Create Split-Pane Tile Component**
+    - [x] Write Vitest/Testing Library tests for pane toggle and resizing logic.
+    - [x] Implement the `HybridSector` component with Video and Code panes.
+- [x] **Task: Implement Tactical Visual Language**
+    - [x] Write tests for color mapping (Action Type -> Hue).
+    - [x] Implement Tailwind styles for Cyan (Inspect), Amber (Modify), and Red (Conflict).
+- [x] **Task: Implement Latency FX**
+    - [x] Write tests for jitter/stale state detection.
+    - [x] Implement Blur/Static overlays based on stream metadata.
+- [x] **Task: Conductor - User Manual Verification 'Phase 3: The Hybrid Sector Component (Frontend)' (Protocol in workflow.md)**
 
 ## Phase 4: The Bento Grid and State Sync
-- [ ] **Task: Implement Activity-Driven Grid Layout**
+- [~] **Task: Implement Activity-Driven Grid Layout**
     - [ ] Write tests for agent activity tracking and grid weight calculation.
     - [ ] Implement the dynamic Bento Grid in the main HUD view.
 - [ ] **Task: Implement Unified Timestamp Sync**

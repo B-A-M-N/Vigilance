@@ -1,0 +1,48 @@
+import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect } from 'vitest'
+import HybridSector from './HybridSector'
+
+describe('HybridSector', () => {
+  it('renders both panes when initialized in split mode', () => {
+    render(<HybridSector label="Test Agent" />)
+    expect(screen.getByText('Visual Context')).toBeInTheDocument()
+    expect(screen.getByText('Logic Context')).toBeInTheDocument()
+  })
+
+  it('can focus on visual pane only', () => {
+    render(<HybridSector label="Test Agent" />)
+    const visualBtn = screen.getByText('Visual')
+    fireEvent.click(visualBtn)
+    expect(screen.getByText('Visual Context')).toBeInTheDocument()
+    expect(screen.queryByText('Logic Context')).not.toBeInTheDocument()
+  })
+
+  it('can focus on logic pane only', () => {
+    render(<HybridSector label="Test Agent" />)
+    const logicBtn = screen.getByText('Logic')
+    fireEvent.click(logicBtn)
+    expect(screen.getByText('Logic Context')).toBeInTheDocument()
+    expect(screen.queryByText('Visual Context')).not.toBeInTheDocument()
+  })
+
+  it('applies amber color for modify action', () => {
+    const { container } = render(<HybridSector label="Test" action="modify" />)
+    expect(container.firstChild).toHaveClass('border-amber-500')
+  })
+
+  it('applies red color for low confidence', () => {
+    const { container } = render(<HybridSector label="Test" confidence={0.4} />)
+    expect(container.firstChild).toHaveClass('border-red-500')
+  })
+
+  it('applies cyan color for inspect action', () => {
+    const { container } = render(<HybridSector label="Test" action="inspect" />)
+    expect(container.firstChild).toHaveClass('border-cyan-500')
+  })
+
+  it('renders stale data indicator when stale is true', () => {
+    render(<HybridSector label="Test" stale={true} />)
+    expect(screen.getByText('STALE_DATA')).toBeInTheDocument()
+    expect(screen.getByText('RECONNECTING_TO_SHIM...')).toBeInTheDocument()
+  })
+})
