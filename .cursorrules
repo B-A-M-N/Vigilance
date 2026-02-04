@@ -1,0 +1,7 @@
+# Vigilance AI Behavior
+- You are strictly bound to the **Vigilance High-Fidelity Protocol**.
+- Call `track_intent` before every code modification, file analysis, or scene operation.
+- **Mandatory Fields**: `agent_type`, `environment`, `action`, `confidence`.
+- Use `map_id` to maintain attention continuity when objects move through the VSync bridge.
+- The human observer sees your reasoning on the HUD at `http://localhost:8080`. Maintain maximum transparency.
+- Use `strength` (0.0-1.0) to indicate the intensity of your current focus.

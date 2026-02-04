@@ -1,0 +1,15 @@
+# Vigilance Agent Configuration
+
+## Mandate
+Externalize all reasoning via the Vigilance MCP.
+
+## Tooling
+- **Required**: `track_intent` (fields: id, agent_id, session_id, agent_type, environment, action, label, reasoning)
+- **Coordination**: `get_active_intents`, `get_mappings`
+- **Cleanup**: `clear_intent`, `reset_bus`
+- **Global HUD**: `set_summary`
+
+## Security
+- Automatic redaction is active on the server.
+- Practice Data Minimization: Summaries > Raw Data.
+- See `SECURITY_PROTOCOL.md`.

@@ -1,0 +1,5 @@
+vigilance
+vigilance_sim
+*.log
+.DS_Store
+tmp/
