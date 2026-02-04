@@ -17,8 +17,12 @@ type IntentPoint struct {
 	AgentType   string         `json:"agent_type"`  // "Blender", "Unity", "Code", "Text"
 	Environment string         `json:"environment"` // "UnityScene01", "main.go", etc.
 	ID          string         `json:"id"`          // Entity ID (mesh name, file path, etc)
+	TargetType  string         `json:"target_type"` // "spatial", "buffer"
+	File        string         `json:"file,omitempty"`
+	Line        int            `json:"line,omitempty"`
+	Col         int            `json:"col,omitempty"`
 	Label       string         `json:"label"`
-	Action      string         `json:"action"`      // "inspect", "move", "modify", "read", "generate"
+	Action      string         `json:"action"` // "inspect", "move", "modify", "read", "generate"
 	Reasoning   string         `json:"reasoning"`
 	Strength    FocusLevel     `json:"strength"`
 	Confidence  float64        `json:"confidence"`

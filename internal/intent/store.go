@@ -263,6 +263,33 @@ func (s *Store) Clear() {
 	s.state.UpdatedAt = time.Now()
 }
 
+func (s *Store) SaveSession(path string) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	f, err := os.Open(LogFile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	var history []interface{}
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		var entry interface{}
+		if err := json.Unmarshal(scanner.Bytes(), &entry); err == nil {
+			history = append(history, entry)
+		}
+	}
+
+	data, err := json.MarshalIndent(history, "", "  ")
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(path, data, 0644)
+}
+
 func (s *Store) Close() error {
 	return s.logFile.Close()
 }

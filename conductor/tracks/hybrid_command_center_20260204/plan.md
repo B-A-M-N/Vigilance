@@ -12,20 +12,20 @@ This plan outlines the steps to implement the multi-modal React HUD and the supp
     - Ensure the existing SSE and static endpoints are compatible.
 - [x] **Task: Conductor - User Manual Verification 'Phase 1: Foundation and Environment Setup' (Protocol in workflow.md)**
 
-## Phase 2: Polymorphic Intent Bus (Backend)
-- [ ] **Task: Update Models for Multi-Modal Intent**
-    - [ ] Write tests for new `Target` models (Spatial vs. Buffer).
-    - [ ] Update `pkg/models/models.go` to include `TargetType`, `Line`, `Col`, and `File`.
-- [ ] **Task: Implement Polymorphic track_intent**
-    - [ ] Write tests for the updated `track_intent` tool handler.
-    - [ ] Update `internal/mcp/server.go` to handle the new metadata fields.
-- [ ] **Task: Implement WebSocket Frame Stream**
-    - [ ] Write tests for WebSocket connection and frame broadcasting.
-    - [ ] Add `/ws` endpoint to the Go server for low-latency visual data.
-- [ ] **Task: Conductor - User Manual Verification 'Phase 2: Polymorphic Intent Bus (Backend)' (Protocol in workflow.md)**
+## Phase 2: Polymorphic Intent Bus (Backend) [checkpoint: d0edead]
+- [x] **Task: Update Models for Multi-Modal Intent**
+    - [x] Write tests for new `Target` models (Spatial vs. Buffer).
+    - [x] Update `pkg/models/models.go` to include `TargetType`, `Line`, `Col`, and `File`.
+- [x] **Task: Implement Polymorphic track_intent**
+    - [x] Write tests for the updated `track_intent` tool handler.
+    - [x] Update `internal/mcp/server.go` to handle the new metadata fields.
+- [x] **Task: Implement WebSocket Frame Stream**
+    - [x] Write tests for WebSocket connection and frame broadcasting.
+    - [x] Add `/ws` endpoint to the Go server for low-latency visual data.
+- [x] **Task: Conductor - User Manual Verification 'Phase 2: Polymorphic Intent Bus (Backend)' (Protocol in workflow.md)**
 
 ## Phase 3: The Hybrid Sector Component (Frontend)
-- [ ] **Task: Create Split-Pane Tile Component**
+- [~] **Task: Create Split-Pane Tile Component**
     - [ ] Write Vitest/Testing Library tests for pane toggle and resizing logic.
     - [ ] Implement the `HybridSector` component with Video and Code panes.
 - [ ] **Task: Implement Tactical Visual Language**
