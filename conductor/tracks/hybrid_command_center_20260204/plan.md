@@ -1,0 +1,49 @@
+# Implementation Plan - Hybrid Tiled Command Center
+
+This plan outlines the steps to implement the multi-modal React HUD and the supporting backend infrastructure.
+
+## Phase 1: Foundation and Environment Setup
+- [ ] **Task: Scaffold React Frontend**
+    - Create a new React project (using Vite or similar) within the repository.
+    - Configure Tailwind CSS.
+    - Set up the basic layout shell.
+- [ ] **Task: Update Go Backend for React Embedding**
+    - Modify `cmd/vigilance/main.go` to serve the React build from `dist/` or equivalent.
+    - Ensure the existing SSE and static endpoints are compatible.
+- [ ] **Task: Conductor - User Manual Verification 'Phase 1: Foundation and Environment Setup' (Protocol in workflow.md)**
+
+## Phase 2: Polymorphic Intent Bus (Backend)
+- [ ] **Task: Update Models for Multi-Modal Intent**
+    - [ ] Write tests for new `Target` models (Spatial vs. Buffer).
+    - [ ] Update `pkg/models/models.go` to include `TargetType`, `Line`, `Col`, and `File`.
+- [ ] **Task: Implement Polymorphic track_intent**
+    - [ ] Write tests for the updated `track_intent` tool handler.
+    - [ ] Update `internal/mcp/server.go` to handle the new metadata fields.
+- [ ] **Task: Implement WebSocket Frame Stream**
+    - [ ] Write tests for WebSocket connection and frame broadcasting.
+    - [ ] Add `/ws` endpoint to the Go server for low-latency visual data.
+- [ ] **Task: Conductor - User Manual Verification 'Phase 2: Polymorphic Intent Bus (Backend)' (Protocol in workflow.md)**
+
+## Phase 3: The Hybrid Sector Component (Frontend)
+- [ ] **Task: Create Split-Pane Tile Component**
+    - [ ] Write Vitest/Testing Library tests for pane toggle and resizing logic.
+    - [ ] Implement the `HybridSector` component with Video and Code panes.
+- [ ] **Task: Implement Tactical Visual Language**
+    - [ ] Write tests for color mapping (Action Type -> Hue).
+    - [ ] Implement Tailwind styles for Cyan (Inspect), Amber (Modify), and Red (Conflict).
+- [ ] **Task: Implement Latency FX**
+    - [ ] Write tests for jitter/stale state detection.
+    - [ ] Implement Blur/Static overlays based on stream metadata.
+- [ ] **Task: Conductor - User Manual Verification 'Phase 3: The Hybrid Sector Component (Frontend)' (Protocol in workflow.md)**
+
+## Phase 4: The Bento Grid and State Sync
+- [ ] **Task: Implement Activity-Driven Grid Layout**
+    - [ ] Write tests for agent activity tracking and grid weight calculation.
+    - [ ] Implement the dynamic Bento Grid in the main HUD view.
+- [ ] **Task: Implement Unified Timestamp Sync**
+    - [ ] Write tests for the client-side buffer logic.
+    - [ ] Implement the 100ms delay to align SSE packets with WebSocket frames.
+- [ ] **Task: Implement Cross-Highlighting (Sync-Link)**
+    - [ ] Write tests for coordinate-to-line mapping events.
+    - [ ] Implement the hover/highlight link between panes.
+- [ ] **Task: Conductor - User Manual Verification 'Phase 4: The Bento Grid and State Sync' (Protocol in workflow.md)**
