@@ -45,4 +45,10 @@ describe('HybridSector', () => {
     expect(screen.getByText('STALE_DATA')).toBeInTheDocument()
     expect(screen.getByText('RECONNECTING_TO_SHIM...')).toBeInTheDocument()
   })
+
+  it('handles missing file and line metadata gracefully', () => {
+    render(<HybridSector label="No Metadata" />)
+    expect(screen.getByText('No Metadata')).toBeInTheDocument()
+    expect(screen.queryByText('// File:')).not.toBeInTheDocument()
+  })
 })

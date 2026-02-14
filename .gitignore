@@ -1,5 +1,42 @@
-vigilance
-vigilance_sim
+# Vigilance Ignore Profile
+
+# Keep environment and local-only config secret
+frontend/.env
+frontend/.env.local
+frontend/.env.development.local
+frontend/.env.test.local
+frontend/.env.production.local
 *.log
+vigilance.log
+vigilance_session.json
+vigilance_shutdown_backup.json
+
+# Dependencies & Binaries (OS-specific, should be built/installed locally)
+frontend/node_modules/
+/vigilance
+/vigilance_sim
+/vigilance_observe
+bin/
+*.test
+*.prof
+
+# Tracked Build Artifacts & Source
+# We track 'dist' because the Go server uses //go:embed to serve the UI
+!frontend/dist/
+!cmd/vigilance_observe/main.go
+
+# OS/System
 .DS_Store
 tmp/
+/home/bamn/.gemini/tmp/
+
+# Media/Assets
+!assets/
+screenshots/
+*.log
+vigilance.log
+# Ignore loose images but allow the assets folder
+*.jpg
+*.png
+!assets/*.png
+!assets/*.jpg

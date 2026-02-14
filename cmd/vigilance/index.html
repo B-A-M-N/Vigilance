@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VIGILANCE // ANALYTIC_HUD</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;700&display=swap');
+
+        :root {
+            --bg: #050505;
+            --surface: #0d0d0f;
+            --border: #1a1a1e;
+            --accent: #00d4ff;
+            --text: #e0e0e0;
+            --text-dim: #666;
+            --success: #00ff9d;
+            --danger: #ff0055;
+            --warning: #fbbf24;
+        }
+
+        body { font-family: 'JetBrains Mono', monospace; background: var(--bg); color: var(--text); margin: 0; height: 100vh; display: flex; overflow: hidden; }
+
+        #history-panel { width: 300px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; font-size: 10px; }
+        .panel-header { padding: 10px; border-bottom: 1px solid var(--border); font-weight: bold; color: var(--accent); letter-spacing: 1px; }
+        #log-stream { flex: 1; overflow-y: auto; padding: 10px; }
+        .log-entry { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #1a1a1a; opacity: 0.7; }
+
+        #main-view { flex: 1; display: flex; flex-direction: column; }
+        .top-nav { height: 40px; border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 20px; font-size: 11px; justify-content: space-between; }
+        #lanes { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(380px, 1fr); gap: 1px; background: var(--border); overflow-x: auto; }
+        
+        .lane { background: var(--bg); padding: 20px; display: flex; flex-direction: column; }
+        .lane-head { border-left: 2px solid var(--accent); padding-left: 10px; margin-bottom: 20px; }
+        
+        .card { background: var(--surface); border: 1px solid var(--border); padding: 15px; margin-bottom: 15px; position: relative; }
+        .card.conflict { border-color: var(--warning); box-shadow: 0 0 15px rgba(251, 191, 36, 0.2); }
+        .conflict-badge { position: absolute; top: -10px; right: 10px; background: var(--warning); color: #000; font-size: 9px; font-weight: bold; padding: 2px 6px; border-radius: 2px; }
+
+        .tag { font-size: 9px; padding: 2px 6px; background: rgba(255,255,255,0.05); color: var(--text-dim); margin-right: 5px; border-radius: 2px; }
+        .action-tag { color: var(--success); font-weight: bold; }
+        
+        .metadata-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; font-size: 10px; color: var(--text-dim); }
+        .confidence-meter { height: 2px; background: #222; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <aside id="history-panel">
+        <div class="panel-header">REPLAY_STREAM_LOG</div>
+        <div id="log-stream"></div>
+    </aside>
+
+    <main id="main-view">
+        <header class="top-nav">
+            <div>VIGILANCE // <span id="agent-count">0</span>_STREAMS</div>
+            <div id="mission-summary" style="color: var(--warning); font-weight: bold; font-size: 10px; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">MISSION: IDLE</div>
+            <div>STATUS: <span id="status">STABLE</span></div>
+        </header>
+        <div id="lanes"></div>
+    </main>
+
+    <script>
+        async function sync() {
+            try {
+                const [intentRes, historyRes] = await Promise.all([
+                    fetch('/intent'),
+                    fetch('/history')
+                ]);
+                
+                const data = await intentRes.json();
+                const history = await historyRes.json();
+
+                // Build Conflict Map (Detect Joint Attention)
+                const idOwners = {}; // id -> [agent_id]
+                data.points.forEach(p => {
+                    if (!idOwners[p.id]) idOwners[p.id] = new Set();
+                    idOwners[p.id].add(p.agent_id);
+                });
+
+                const agents = {};
+                data.points.forEach(p => {
+                    if (!agents[p.agent_id]) agents[p.agent_id] = [];
+                    agents[p.agent_id].push(p);
+                });
+
+                const agentIDs = Object.keys(agents);
+                document.getElementById('agent-count').innerText = agentIDs.length;
+                document.getElementById('mission-summary').innerText = data.summary ? `MISSION: ${data.summary}` : "MISSION: IDLE";
+                
+                const lanes = document.getElementById('lanes');
+                lanes.innerHTML = agentIDs.map(aid => `
+                    <div class="lane">
+                        <div class="lane-head">
+                            <div style="font-size:12px; font-weight:bold;">${aid}</div>
+                            <div style="font-size:9px; color:var(--text-dim)">${agents[aid][0].agent_type.toUpperCase()} // ${agents[aid][0].environment}</div>
+                        </div>
+                        ${agents[aid].map(p => {
+                            const isConflict = idOwners[p.id].size > 1;
+                            return `
+                            <div class="card ${isConflict ? 'conflict' : ''}">
+                                ${isConflict ? `<div class="conflict-badge">JOINT_ATTENTION [${Array.from(idOwners[p.id]).filter(o => o !== aid)}]</div>` : ''}
+                                <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+                                    <span style="font-size:13px; font-weight:bold;">${p.label}</span>
+                                    <span class="tag action-tag">${p.action.toUpperCase()}</span>
+                                </div>
+                                <div style="font-size:11px; line-height:1.4;">${p.reasoning}</div>
+                                <div class="metadata-grid">
+                                    <span>ID: ${p.id}</span>
+                                    <span>SESS: ${p.session_id.slice(0,8)}</span>
+                                    <span>CONF: ${(p.confidence * 100).toFixed(0)}%</span>
+                                </div>
+                                <div class="confidence-meter">
+                                    <div style="height:100%; background:var(--accent); width:${p.strength * 100}%"></div>
+                                </div>
+                            </div>
+                        `}).join('')}
+                    </div>
+                `).join('');
+
+                const logStream = document.getElementById('log-stream');
+                logStream.innerHTML = history.reverse().slice(0, 50).map(h => `
+                    <div class="log-entry">
+                        <span style="color:var(--text-dim)">[${new Date(h.timestamp).toLocaleTimeString()}]</span>
+                        <span style="color:var(--accent)">${h.agent_id}</span>: 
+                        ${h.action} -> ${h.label}
+                    </div>
+                `).join('');
+
+            } catch (err) { console.error(err); }
+        }
+
+        setInterval(sync, 1000);
+        sync();
+    </script>
+</body>
+</html>

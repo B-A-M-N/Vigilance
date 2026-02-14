@@ -27,4 +27,6 @@ You are part of a real-time high-fidelity intent vision ecosystem. You MUST use 
 - Use `set_summary` to update the high-level mission status for the dashboard.
 - Use `get_active_intents` to see what other agents are currently focusing on (Joint Attention).
 - Use `get_mappings` to retrieve active ID cross-references.
+- Use `track_frame` to submit high-fidelity visual snapshots (base64) of your current view.
+- Use `get_latest_frame` to synchronize your internal state with the latest visual broadcast from another agent (e.g., Unity/Blender).
 - Use `reset_bus` to wipe the state.

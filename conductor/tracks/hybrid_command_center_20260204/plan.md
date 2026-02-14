@@ -24,7 +24,7 @@ This plan outlines the steps to implement the multi-modal React HUD and the supp
     - [x] Add `/ws` endpoint to the Go server for low-latency visual data.
 - [x] **Task: Conductor - User Manual Verification 'Phase 2: Polymorphic Intent Bus (Backend)' (Protocol in workflow.md)**
 
-## Phase 3: The Hybrid Sector Component (Frontend) [checkpoint: 4fff0e5]
+## Phase 3: The Hybrid Sector Component (Frontend) [checkpoint: b0bd561]
 - [x] **Task: Create Split-Pane Tile Component**
     - [x] Write Vitest/Testing Library tests for pane toggle and resizing logic.
     - [x] Implement the `HybridSector` component with Video and Code panes.
@@ -37,10 +37,10 @@ This plan outlines the steps to implement the multi-modal React HUD and the supp
 - [x] **Task: Conductor - User Manual Verification 'Phase 3: The Hybrid Sector Component (Frontend)' (Protocol in workflow.md)**
 
 ## Phase 4: The Bento Grid and State Sync
-- [~] **Task: Implement Activity-Driven Grid Layout**
-    - [ ] Write tests for agent activity tracking and grid weight calculation.
-    - [ ] Implement the dynamic Bento Grid in the main HUD view.
-- [ ] **Task: Implement Unified Timestamp Sync**
+- [x] **Task: Implement Activity-Driven Grid Layout**
+    - [x] Write tests for agent activity tracking and grid weight calculation.
+    - [x] Implement the dynamic Bento Grid in the main HUD view.
+- [~] **Task: Implement Unified Timestamp Sync**
     - [ ] Write tests for the client-side buffer logic.
     - [ ] Implement the 100ms delay to align SSE packets with WebSocket frames.
 - [ ] **Task: Implement Cross-Highlighting (Sync-Link)**

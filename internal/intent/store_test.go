@@ -1,7 +1,9 @@
 package intent
 
 import (
+	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 	"vigilance/pkg/models"
@@ -89,5 +91,45 @@ func TestStore_Scrubbing(t *testing.T) {
 		if state.Points[0].Reasoning == "Found email user@example.com in logs" {
 			t.Errorf("Expected Reasoning to be scrubbed")
 		}
+	}
+}
+
+func TestStore_StressLoad(t *testing.T) {
+	os.Remove(LogFile)
+	defer os.Remove(LogFile)
+
+	s, err := NewStore()
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	defer s.Close()
+
+	const numAgents = 100
+	const intentsPerAgent = 10
+	var wg sync.WaitGroup
+	wg.Add(numAgents)
+
+	for i := 0; i < numAgents; i++ {
+		go func(agentID int) {
+			defer wg.Done()
+			aid := fmt.Sprintf("agent-%d", agentID)
+			for j := 0; j < intentsPerAgent; j++ {
+				s.Track(models.IntentPoint{
+					ID:      fmt.Sprintf("obj-%d", j),
+					AgentID: aid,
+					Label:   "Stress Test",
+				})
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	state := s.GetState()
+	// Each agent should have 1 active point (the last one tracked for that ID/AgentID combo)
+	// But our Track logic: if p.ID == point.ID && p.AgentID == point.AgentID, it updates.
+	// So each agent has intents for obj-0 to obj-9.
+	// That means 100 agents * 10 unique objects = 1000 points.
+	if len(state.Points) != numAgents*intentsPerAgent {
+		t.Errorf("Expected %d points, got %d", numAgents*intentsPerAgent, len(state.Points))
 	}
 }

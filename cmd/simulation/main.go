@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	serverURL := flag.String("server", "http://localhost:8080", "Vigilance server URL")
+	serverURL := flag.String("server", "http://127.0.0.1:8080", "Vigilance server URL")
 	count := flag.Int("count", 10, "Number of intents to send")
 	delay := flag.Duration("delay", 50*time.Millisecond, "Delay between requests")
 	flag.Parse()

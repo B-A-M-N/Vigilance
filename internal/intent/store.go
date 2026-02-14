@@ -1,10 +1,25 @@
+// Vigilance: Real-Time AI Intent Observability Hub
+// Copyright (C) 2026 B-A-M-N
+//
+// This software is dual-licensed under the GNU AGPLv3 and a 
+// Commercial "Work-or-Pay" Maintenance Agreement.
+//
+// You may use this file under the terms of the AGPLv3, provided 
+// you meet all requirements (including source disclosure).
+//
+// For commercial use, or to keep your modifications private, 
+// you must satisfy the requirements of the Commercial Path 
+// as defined in the LICENSE file at the project root.
+
 package intent
 
 import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"vigilance/internal/security"
@@ -17,10 +32,12 @@ const (
 )
 
 type Store struct {
-	mu      sync.RWMutex
-	state   models.IntentState
-	ttl     time.Duration
-	logFile *os.File
+	mu           sync.RWMutex
+	state        models.IntentState
+	active       map[string]models.IntentPoint // Key: AgentID + ":" + ID
+	latestFrames map[string]string            // Key: AgentID, Value: Base64 frame
+	ttl          time.Duration
+	logFile      *os.File
 }
 
 func NewStore() (*Store, error) {
@@ -32,11 +49,12 @@ func NewStore() (*Store, error) {
 
 	s := &Store{
 		state: models.IntentState{
-			Points:   make([]models.IntentPoint, 0),
 			Mappings: make(map[string]string),
 		},
-		ttl:     DefaultTTL,
-		logFile: f,
+		active:       make(map[string]models.IntentPoint),
+		latestFrames: make(map[string]string),
+		ttl:          DefaultTTL,
+		logFile:      f,
 	}
 
 	// Replay history to restore Mappings and Summary
@@ -61,61 +79,90 @@ func (s *Store) replayLog() {
 	defer f.Close()
 
 	scanner := bufio.NewScanner(f)
+	// Increase buffer size to handle large intent packets (up to 1MB)
+	const maxCapacity = 1024 * 1024
+	buf := make([]byte, 64*1024)
+	scanner.Buffer(buf, maxCapacity)
+	
 	now := time.Now()
 
-	// Temporary storage for points to check TTL at the end
-	replayedPoints := make([]models.IntentPoint, 0)
-
 	for scanner.Scan() {
-		line := scanner.Bytes()
-		if len(line) == 0 {
+		line := scanner.Text()
+		if len(line) < 10 {
 			continue
 		}
 
-		// We first try to detect if it's a special event or a standard intent point
-		var generic map[string]interface{}
-		if err := json.Unmarshal(line, &generic); err != nil {
-			continue // Skip malformed lines
+		// Format: [8-hex-checksum] [space] [json]
+		parts := strings.SplitN(line, " ", 2)
+		if len(parts) != 2 || len(parts[0]) != 8 {
+			// Legacy raw JSON format
+			var generic map[string]interface{}
+			if err := json.Unmarshal([]byte(line), &generic); err == nil {
+				s.processLogEntry(generic, []byte(line), now)
+			}
+			continue
 		}
 
-		if eventType, ok := generic["type"].(string); ok {
-			switch eventType {
-			case "mapping":
-				if src, ok := generic["source_id"].(string); ok {
-					if target, ok := generic["target_id"].(string); ok {
-						s.state.Mappings[src] = target
-					}
-				}
-			case "summary":
-				if content, ok := generic["content"].(string); ok {
-					s.state.Summary = content
+		// Verify Checksum
+		checksumStr := parts[0]
+		actualJSON := parts[1]
+		
+		var checksum uint32
+		_, err := fmt.Sscanf(checksumStr, "%08x", &checksum)
+		if err != nil {
+			continue
+		}
+
+		if crc32.ChecksumIEEE([]byte(actualJSON)) != checksum {
+			fmt.Printf("[Vigilance] AOL CORRUPTION DETECTED: skipping line\n")
+			continue
+		}
+
+		var generic map[string]interface{}
+		if err := json.Unmarshal([]byte(actualJSON), &generic); err != nil {
+			continue 
+		}
+		s.processLogEntry(generic, []byte(actualJSON), now)
+	}
+
+	fmt.Printf("Replayed %d active points, %d mappings from log\n", len(s.active), len(s.state.Mappings))
+}
+
+func (s *Store) processLogEntry(generic map[string]interface{}, content []byte, now time.Time) {
+	if eventType, ok := generic["type"].(string); ok {
+		switch eventType {
+		case "mapping":
+			if src, ok := generic["source_id"].(string); ok {
+				if target, ok := generic["target_id"].(string); ok {
+					s.state.Mappings[src] = target
 				}
 			}
-		} else {
-			// It's likely an IntentPoint
-			var p models.IntentPoint
-			if err := json.Unmarshal(line, &p); err == nil {
-				// Only keep if it's within strict TTL window relative to NOW
-				// (simulating that the server restart was instant, or we just discard old stuff)
-				if now.Sub(p.Timestamp) < s.ttl {
-					replayedPoints = append(replayedPoints, p)
-				}
+		case "summary":
+			if content, ok := generic["content"].(string); ok {
+				s.state.Summary = content
+			}
+		}
+	} else {
+		// It's likely an IntentPoint
+		var p models.IntentPoint
+		if err := json.Unmarshal(content, &p); err == nil {
+			if now.Sub(p.Timestamp) < s.ttl {
+				s.active[p.AgentID+":"+p.ID] = p
 			}
 		}
 	}
-
-	// Update the state with valid points
-	s.state.Points = replayedPoints
-	s.state.UpdatedAt = now
-	fmt.Printf("Replayed %d active points, %d mappings from log\n", len(replayedPoints), len(s.state.Mappings))
 }
 
 func (s *Store) Track(point models.IntentPoint) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Handle Intent/Label alias
+	if point.Label == "" && point.Intent != "" {
+		point.Label = point.Intent
+	}
+
 	// 1. Security Scrubbing (Redaction)
-	// Note: We will use the optimized zero-copy scrubber in internal/security
 	point.Reasoning = security.Scrub(point.Reasoning)
 	point.Label = security.Scrub(point.Label)
 	point.Metadata = security.ScrubMap(point.Metadata)
@@ -134,41 +181,35 @@ func (s *Store) Track(point models.IntentPoint) {
 	}
 
 	// Update Active State (The HUD View)
-	found := false
-	for i, p := range s.state.Points {
-		if p.ID == point.ID && p.AgentID == point.AgentID {
-			s.state.Points[i] = point
-			found = true
-			break
-		}
-	}
-	if !found {
-		s.state.Points = append(s.state.Points, point)
-	}
+	key := point.AgentID + ":" + point.ID
+	s.active[key] = point
 	s.state.UpdatedAt = time.Now()
 
 	// 2. Immediate Persistence: The AOL Write
-	// We wrap the object in a simple JSON line for easy reconstruction
 	entry, err := json.Marshal(point)
 	if err == nil {
-		s.logFile.Write(append(entry, '\n'))
+		checksum := crc32.ChecksumIEEE(entry)
+		line := fmt.Sprintf("%08x %s\n", checksum, string(entry))
+		_, err = s.logFile.Write([]byte(line))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[Vigilance] CRITICAL: Failed to write to AOL: %v\n", err)
+			// We continue to update in-memory state so the HUD stays live,
+			// but we've warned about the persistence failure.
+		}
 	}
 }
 
 func (s *Store) startCleanupTicker() {
-	ticker := time.NewTicker(s.ttl / 2) // Check more frequently than the TTL
+	ticker := time.NewTicker(s.ttl / 2)
 	for range ticker.C {
 		s.mu.Lock()
 		now := time.Now()
 		
-		activePoints := make([]models.IntentPoint, 0)
-		for _, p := range s.state.Points {
-			// Prune "Stale Gaze"
-			if now.Sub(p.Timestamp) < s.ttl {
-				activePoints = append(activePoints, p)
+		for key, p := range s.active {
+			if now.Sub(p.Timestamp) >= s.ttl {
+				delete(s.active, key)
 			}
 		}
-		s.state.Points = activePoints
 		s.state.UpdatedAt = now
 		s.mu.Unlock()
 	}
@@ -179,7 +220,6 @@ func (s *Store) MapID(sourceID, targetID string) {
 	defer s.mu.Unlock()
 	s.state.Mappings[sourceID] = targetID
 	
-	// Log the mapping event too
 	mappingEvent := map[string]string{
 		"type":      "mapping",
 		"source_id": sourceID,
@@ -187,7 +227,9 @@ func (s *Store) MapID(sourceID, targetID string) {
 		"timestamp": time.Now().Format(time.RFC3339),
 	}
 	entry, _ := json.Marshal(mappingEvent)
-	s.logFile.Write(append(entry, '\n'))
+	checksum := crc32.ChecksumIEEE(entry)
+	line := fmt.Sprintf("%08x %s\n", checksum, string(entry))
+	s.logFile.Write([]byte(line))
 }
 
 func (s *Store) GetState() models.IntentState {
@@ -195,9 +237,8 @@ func (s *Store) GetState() models.IntentState {
 	defer s.mu.RUnlock()
 	
 	now := time.Now()
-	activePoints := make([]models.IntentPoint, 0)
-	for _, p := range s.state.Points {
-		// Active visibility decay for the view
+	activePoints := make([]models.IntentPoint, 0, len(s.active))
+	for _, p := range s.active {
 		if now.Sub(p.Timestamp) < s.ttl {
 			activePoints = append(activePoints, p)
 		}
@@ -208,56 +249,109 @@ func (s *Store) GetState() models.IntentState {
 		mappingsCopy[k] = v
 	}
 
+	conflicts := s.detectConflicts(activePoints)
+
 	return models.IntentState{
 		Points:    activePoints,
 		Mappings:  mappingsCopy,
+		Conflicts: conflicts,
 		Summary:   s.state.Summary,
 		UpdatedAt: s.state.UpdatedAt,
 	}
+}
+
+func (s *Store) detectConflicts(points []models.IntentPoint) []models.Conflict {
+	entityMap := make(map[string][]models.IntentPoint)
+	for _, p := range points {
+		entityMap[p.ID] = append(entityMap[p.ID], p)
+	}
+
+	var conflicts []models.Conflict
+	for id, pts := range entityMap {
+		if len(pts) < 2 {
+			continue
+		}
+
+		// Multiple agents on same entity
+		agents := make([]string, 0)
+		actions := make([]string, 0)
+		hasWrite := false
+		
+		for _, p := range pts {
+			agents = append(agents, p.AgentID)
+			actions = append(actions, p.Action)
+			if p.Action == "modify" || p.Action == "generate" || p.Action == "move" {
+				hasWrite = true
+			}
+		}
+
+		// If at least one is a write action, it's a potential conflict
+		if hasWrite {
+			severity := "medium"
+			// If multiple are write actions, it's high severity
+			writeCount := 0
+			for _, a := range actions {
+				if a == "modify" || a == "generate" || a == "move" {
+					writeCount++
+				}
+			}
+			if writeCount > 1 {
+				severity = "high"
+			}
+
+			conflicts = append(conflicts, models.Conflict{
+				EntityID: id,
+				Agents:   agents,
+				Actions:  actions,
+				Severity: severity,
+			})
+		}
+	}
+	return conflicts
 }
 
 func (s *Store) SetSummary(summary string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.Summary = summary
-	// Log summary change
 	summaryEvent := map[string]string{
 		"type":      "summary",
 		"content":   summary,
 		"timestamp": time.Now().Format(time.RFC3339),
 	}
 	entry, _ := json.Marshal(summaryEvent)
-	s.logFile.Write(append(entry, '\n'))
+	checksum := crc32.ChecksumIEEE(entry)
+	line := fmt.Sprintf("%08x %s\n", checksum, string(entry))
+	s.logFile.Write([]byte(line))
 }
 
 func (s *Store) GetHistory() []models.LogEntry {
-	// For now, we return empty history or read from file if needed.
-	// The in-memory history slice was removed in favor of AOL.
-	// If the frontend needs history, we might need to keep a small buffer or read the tail of the log.
-	// For this specific iteration, we'll return an empty list to satisfy the interface 
-	// until a proper log-reader is implemented.
 	return []models.LogEntry{}
 }
 
 func (s *Store) RemovePoint(id, agentID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	newPoints := make([]models.IntentPoint, 0)
-	for _, p := range s.state.Points {
-		if p.ID == id && p.AgentID == agentID {
-			continue
-		}
-		newPoints = append(newPoints, p)
-	}
-	s.state.Points = newPoints
+	delete(s.active, agentID+":"+id)
 	s.state.UpdatedAt = time.Now()
+}
+
+func (s *Store) SetLatestFrame(agentID, frame string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.latestFrames[agentID] = frame
+}
+
+func (s *Store) GetLatestFrame(agentID string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.latestFrames[agentID]
 }
 
 func (s *Store) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.state.Points = make([]models.IntentPoint, 0)
+	s.active = make(map[string]models.IntentPoint)
 	s.state.Mappings = make(map[string]string)
 	s.state.Summary = ""
 	s.state.UpdatedAt = time.Now()
@@ -276,8 +370,16 @@ func (s *Store) SaveSession(path string) error {
 	var history []interface{}
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
+		line := scanner.Text()
+		if len(line) < 10 { continue }
+		
+		jsonStr := line
+		if strings.Contains(line, " ") {
+			jsonStr = line[strings.Index(line, " ")+1:]
+		}
+
 		var entry interface{}
-		if err := json.Unmarshal(scanner.Bytes(), &entry); err == nil {
+		if err := json.Unmarshal([]byte(jsonStr), &entry); err == nil {
 			history = append(history, entry)
 		}
 	}

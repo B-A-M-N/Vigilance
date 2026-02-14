@@ -1,12 +1,29 @@
+// Vigilance: Real-Time AI Intent Observability Hub
+// Copyright (C) 2026 B-A-M-N
+//
+// This software is dual-licensed under the GNU AGPLv3 and a 
+// Commercial "Work-or-Pay" Maintenance Agreement.
+//
+// You may use this file under the terms of the AGPLv3, provided 
+// you meet all requirements (including source disclosure).
+//
+// For commercial use, or to keep your modifications private, 
+// you must satisfy the requirements of the Commercial Path 
+// as defined in the LICENSE file at the project root.
+
 package mcp
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
+	"time"
 	"vigilance/internal/intent"
 	"vigilance/pkg/models"
+	"vigilance/pkg/spatial"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -19,9 +36,11 @@ You are an agent equipped with Real-time Intent Vision. To maintain alignment an
 2. Provide high-fidelity context: agent_id, session_id, agent_type, environment, action, and confidence.
 3. DATA MINIMIZATION: Log summarized intent. DO NOT log raw prompts, full file contents, or secrets.
 4. REDACTION: The system scrubs PII/Secrets, but you are responsible for not sending them.
+5. VISUAL ALIGNMENT: Use 'get_latest_frame' to synchronize your internal belief with the physical reality of the scene (e.g., Unity/Blender).
+6. OBSERVATION: Use 'track_frame' to submit base64 visual snapshots when you perform a visual inspection or when the environment state changes significantly.
 `
 
-func NewVigilanceServer(store *intent.Store) *server.MCPServer {
+func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
 	s := server.NewMCPServer(
 		"Vigilance",
 		"1.0.0",
@@ -37,9 +56,12 @@ func NewVigilanceServer(store *intent.Store) *server.MCPServer {
 		mcp.WithString("agent_type", mcp.Description("Blender, Unity, Code, Text"), mcp.Required()),
 		mcp.WithString("environment", mcp.Description("Current scene/file context"), mcp.Required()),
 		mcp.WithString("action", mcp.Description("inspect, move, modify, read, generate"), mcp.Required()),
+		mcp.WithString("status", mcp.Description("success, failure, pending")),
+		mcp.WithString("media", mcp.Description("Path or URL to media")),
 		mcp.WithString("target_type", mcp.Description("spatial, buffer"), mcp.Required()),
 		mcp.WithString("label", mcp.Description("Human label"), mcp.Required()),
 		mcp.WithString("reasoning", mcp.Description("Detailed reasoning"), mcp.Required()),
+		mcp.WithString("parent_id", mcp.Description("Parent Entity ID for recursive reasoning")),
 		mcp.WithString("file", mcp.Description("File path (for buffer target)")),
 		mcp.WithNumber("line", mcp.Description("Line number (for buffer target)")),
 		mcp.WithNumber("col", mcp.Description("Column number (for buffer target)")),
@@ -65,7 +87,10 @@ func NewVigilanceServer(store *intent.Store) *server.MCPServer {
 			AgentType:   request.GetString("agent_type", ""),
 			Environment: request.GetString("environment", ""),
 			Action:      request.GetString("action", ""),
-			TargetType:  request.GetString("target_type", ""),
+			Status:      request.GetString("status", ""),
+			Media:       request.GetString("media", ""),
+			TargetType:  request.GetString("target_type", "spatial"), // Default to spatial
+			ParentID:    request.GetString("parent_id", ""),
 			File:        request.GetString("file", ""),
 			Line:        int(request.GetFloat("line", 0)),
 			Col:         int(request.GetFloat("col", 0)),
@@ -79,9 +104,17 @@ func NewVigilanceServer(store *intent.Store) *server.MCPServer {
 		// Parse metadata if provided
 		if metaStr := request.GetString("metadata", ""); metaStr != "" {
 			var meta map[string]any
-			if err := json.Unmarshal([]byte(metaStr), &meta); err == nil {
+			if err := json.Unmarshal([]byte(metaStr), &meta); err != nil {
+				log.Printf("[Vigilance] WARN: Malformed metadata in track_intent from %s: %v", p.AgentID, err)
+			} else {
 				p.Metadata = meta
 			}
+		}
+
+		// Validation: Ensure TargetType is valid
+		if p.TargetType != "spatial" && p.TargetType != "buffer" {
+			log.Printf("[Vigilance] WARN: Invalid TargetType '%s', defaulting to 'spatial'", p.TargetType)
+			p.TargetType = "spatial"
 		}
 
 		// Handle Spatial Logic with validation
@@ -95,6 +128,9 @@ func NewVigilanceServer(store *intent.Store) *server.MCPServer {
 				Y: y,
 				Z: z,
 			}
+			// Apply Spatial Normalization to Vigilance Standard
+			normalized := spatial.Normalize(p.AgentType, *p.Position)
+			p.Position = &normalized
 		}
 
 		log.Printf("[Vigilance] MCP_TRACK [%s] -> %s (%s)", p.AgentID, p.Label, p.Action)
@@ -150,6 +186,46 @@ func NewVigilanceServer(store *intent.Store) *server.MCPServer {
 		return mcp.NewToolResultText("Vigilance: Mission summary updated"), nil
 	})
 
+	// Add Unity Command Proxy (for Tracked Execution)
+	s.AddTool(mcp.NewTool("unity_command",
+		mcp.WithDescription("Executes a command on UnityVibeBridge while tracking intent in Vigilance"),
+		mcp.WithString("action", mcp.Description("Unity action (e.g., object/rename, material/set-color)"), mcp.Required()),
+		mcp.WithString("id", mcp.Description("Target object path or ID"), mcp.Required()),
+		mcp.WithString("reasoning", mcp.Description("Why this action is being taken"), mcp.Required()),
+		mcp.WithString("params", mcp.Description("JSON encoded parameters")),
+	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		action := request.GetString("action", "")
+		id := request.GetString("id", "")
+		reasoning := request.GetString("reasoning", "")
+		paramsStr := request.GetString("params", "{}")
+
+		// 1. Report to Store First
+		p := models.IntentPoint{
+			ID:          id,
+			AgentID:     "vigilance_proxy",
+			AgentType:   "Unity",
+			Action:      "modify", // Default to modify for proxy commands
+			Label:       fmt.Sprintf("Relay: %s", action),
+			Reasoning:   reasoning,
+			Confidence:  1.0,
+			Timestamp:   time.Now(),
+			Metadata:    map[string]any{"raw_action": action, "params": paramsStr},
+		}
+		store.Track(p)
+
+		// 2. Relay to Unity (Port 8085 Control Lane)
+		url := fmt.Sprintf("http://127.0.0.1:8085/%s?path=%s", action, id)
+		// Basic Relay - in production we'd parse paramsStr and add as query params
+		resp, err := http.Get(url)
+		if err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("Unity Relay Failed: %v", err)), nil
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+
+		return mcp.NewToolResultText(string(body)), nil
+	})
+
 	// Add Get Active Intents Tool (for Joint Attention awareness)
 	s.AddTool(mcp.NewTool("get_active_intents",
 		mcp.WithDescription("Returns all currently active intent points from all agents"),
@@ -168,12 +244,47 @@ func NewVigilanceServer(store *intent.Store) *server.MCPServer {
 		return mcp.NewToolResultText(string(data)), nil
 	})
 
+	// Add Get Latest Frame Tool (for Visual Directing)
+	s.AddTool(mcp.NewTool("get_latest_frame",
+		mcp.WithDescription("Returns the most recent high-fidelity visual frame for a specific agent"),
+		mcp.WithString("agent_id", mcp.Description("The Agent ID to query (e.g., unity_vision_broadcaster)"), mcp.Required()),
+	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		aid := request.GetString("agent_id", "")
+		frame := store.GetLatestFrame(aid)
+		if frame == "" {
+			return mcp.NewToolResultError(fmt.Sprintf("No frame available for agent %s", aid)), nil
+		}
+		return mcp.NewToolResultText(frame), nil
+	})
+
 	// Add Reset Bus Tool
 	s.AddTool(mcp.NewTool("reset_bus",
 		mcp.WithDescription("Wipes all active intent points and mappings from the bus"),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		store.Clear()
 		return mcp.NewToolResultText("Vigilance: Bus reset successfully"), nil
+	})
+
+	// Add Track Frame Tool
+	s.AddTool(mcp.NewTool("track_frame",
+		mcp.WithDescription("Submits a high-fidelity visual frame (base64 encoded image) to the Vigilance bus for a specific agent"),
+		mcp.WithString("agent_id", mcp.Description("The Agent ID providing the frame"), mcp.Required()),
+		mcp.WithString("frame", mcp.Description("The base64 encoded image data"), mcp.Required()),
+	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		aid := request.GetString("agent_id", "")
+		frameData := request.GetString("frame", "")
+		store.SetLatestFrame(aid, frameData)
+
+		// Broadcast to UI
+		msg := map[string]string{
+			"agent_id": aid,
+			"frame":    frameData,
+		}
+		data, _ := json.Marshal(msg)
+		hub.Broadcast(data)
+		
+		log.Printf("[Vigilance] MCP_FRAME from %s (%d bytes)", aid, len(frameData))
+		return mcp.NewToolResultText(fmt.Sprintf("Vigilance: Frame updated for %s", aid)), nil
 	})
 
 	return s

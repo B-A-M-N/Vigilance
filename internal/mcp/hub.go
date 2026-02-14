@@ -3,33 +3,78 @@ package mcp
 import (
 	"log"
 	"net/http"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
+)
+
+const (
+	writeWait      = 10 * time.Second
+	maxMessageSize = 512 * 1024 // 512KB for frames
 )
 
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow all origins for the bus
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		return strings.HasPrefix(origin, "http://127.0.0.1") || 
+               strings.HasPrefix(origin, "http://127.0.0.1")
 	},
 }
 
+type Client struct {
+	hub  *Hub
+	conn *websocket.Conn
+	send chan []byte
+}
+
+func (c *Client) writePump() {
+	defer func() {
+		c.hub.unregister <- c
+		c.conn.Close()
+	}()
+	for {
+		select {
+		case message, ok := <-c.send:
+			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if !ok {
+				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
+				return
+			}
+
+			w, err := c.conn.NextWriter(websocket.TextMessage)
+			if err != nil {
+				return
+			}
+			w.Write(message)
+
+			if err := w.Close(); err != nil {
+				return
+			}
+		}
+	}
+}
+
 type Hub struct {
-	clients    map[*websocket.Conn]bool
+	clients    map[*Client]bool
 	broadcast  chan []byte
-	register   chan *websocket.Conn
-	unregister chan *websocket.Conn
+	register   chan *Client
+	unregister chan *Client
 	mu         sync.Mutex
 }
 
 func NewHub() *Hub {
 	return &Hub{
-		clients:    make(map[*websocket.Conn]bool),
-		broadcast:  make(chan []byte),
-		register:   make(chan *websocket.Conn),
-		unregister: make(chan *websocket.Conn),
+		clients:    make(map[*Client]bool),
+		broadcast:  make(chan []byte, 256), // Buffered to prevent blocking broadcasters
+		register:   make(chan *Client),
+		unregister: make(chan *Client),
 	}
 }
 
@@ -45,18 +90,18 @@ func (h *Hub) Run() {
 			h.mu.Lock()
 			if _, ok := h.clients[client]; ok {
 				delete(h.clients, client)
-				client.Close()
+				close(client.send)
 			}
 			h.mu.Unlock()
 			log.Printf("[Vigilance] WS Client Disconnected")
 		case message := <-h.broadcast:
 			h.mu.Lock()
 			for client := range h.clients {
-				err := client.WriteMessage(websocket.TextMessage, message)
-				if err != nil {
-					log.Printf("[Vigilance] WS Write Error: %v", err)
-					client.Close()
-					delete(h.clients, client)
+				select {
+				case client.send <- message:
+				default:
+					// Drop message if buffer full to avoid blocking others
+					log.Printf("[Vigilance] WS Client Slow: dropping frame")
 				}
 			}
 			h.mu.Unlock()
@@ -65,7 +110,11 @@ func (h *Hub) Run() {
 }
 
 func (h *Hub) Broadcast(msg []byte) {
-	h.broadcast <- msg
+	select {
+	case h.broadcast <- msg:
+	default:
+		log.Printf("[Vigilance] Hub broadcast buffer full: dropping frame")
+	}
 }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -74,5 +123,7 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[Vigilance] WS Upgrade Error: %v", err)
 		return
 	}
-	h.register <- conn
+	client := &Client{hub: h, conn: conn, send: make(chan []byte, 64)}
+	h.register <- client
+	go client.writePump()
 }

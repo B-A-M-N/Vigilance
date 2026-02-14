@@ -56,6 +56,10 @@ func TestReplayLog(t *testing.T) {
 	summaryJSON, _ := json.Marshal(summary)
 	f.Write(append(summaryJSON, '\n'))
 
+	// Malformed Line
+	f.Write([]byte("THIS IS NOT JSON\n"))
+    f.Write([]byte(`{"type": "unknown"}` + "\n"))
+
 	f.Close()
 
 	// 2. Initialize Store (should trigger replayLog)
