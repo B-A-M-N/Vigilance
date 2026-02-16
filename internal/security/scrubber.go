@@ -93,7 +93,7 @@ func CalculateEntropy(s string) float64 {
 	return entropy
 }
 
-// ScrubMap scrubs values in a map
+// ScrubMap scrubs values in a map recursively, including arrays
 func ScrubMap(m map[string]any) map[string]any {
 	if m == nil {
 		return nil
@@ -108,13 +108,24 @@ func ScrubMap(m map[string]any) map[string]any {
 			continue
 		}
 
-		if s, ok := v.(string); ok {
-			newMap[k] = Scrub(s)
-		} else if innerMap, ok := v.(map[string]any); ok {
-			newMap[k] = ScrubMap(innerMap)
-		} else {
-			newMap[k] = v
-		}
+		newMap[k] = scrubAny(v)
 	}
 	return newMap
+}
+
+func scrubAny(v any) any {
+	switch val := v.(type) {
+	case string:
+		return Scrub(val)
+	case map[string]any:
+		return ScrubMap(val)
+	case []any:
+		newSlice := make([]any, len(val))
+		for i, item := range val {
+			newSlice[i] = scrubAny(item)
+		}
+		return newSlice
+	default:
+		return v
+	}
 }

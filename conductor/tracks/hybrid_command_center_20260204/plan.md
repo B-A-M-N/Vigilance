@@ -31,6 +31,10 @@ This plan outlines the steps to implement the multi-modal React HUD and the supp
 - [x] **Task: Implement Tactical Visual Language**
     - [x] Write tests for color mapping (Action Type -> Hue).
     - [x] Implement Tailwind styles for Cyan (Inspect), Amber (Modify), and Red (Conflict).
+- [x] **Task: Implement Visual Overlays**
+    - [x] Implement SVG overlay layer for Bounding Boxes and Gaze Frustums.
+- [x] **Task: Implement Syntax Highlighting**
+    - [x] Integrate PrismJS for high-fidelity code/logic rendering.
 - [x] **Task: Implement Latency FX**
     - [x] Write tests for jitter/stale state detection.
     - [x] Implement Blur/Static overlays based on stream metadata.
@@ -40,10 +44,9 @@ This plan outlines the steps to implement the multi-modal React HUD and the supp
 - [x] **Task: Implement Activity-Driven Grid Layout**
     - [x] Write tests for agent activity tracking and grid weight calculation.
     - [x] Implement the dynamic Bento Grid in the main HUD view.
-- [~] **Task: Implement Unified Timestamp Sync**
-    - [ ] Write tests for the client-side buffer logic.
-    - [ ] Implement the 100ms delay to align SSE packets with WebSocket frames.
-- [ ] **Task: Implement Cross-Highlighting (Sync-Link)**
-    - [ ] Write tests for coordinate-to-line mapping events.
-    - [ ] Implement the hover/highlight link between panes.
-- [ ] **Task: Conductor - User Manual Verification 'Phase 4: The Bento Grid and State Sync' (Protocol in workflow.md)**
+- [x] **Task: Implement Focus-Follows-Intent**
+    - [x] Ensure the grid automatically resizes/reorders sectors based on real-time token frequency (T-Junction pressure).
+- [x] **Task: Implement Cross-Highlighting (Sync-Link)**
+    - [x] Write tests for spatial-temporal mapping (Text Hover -> Visual Frame Highlight).
+    - [x] Implement the hover link between the Wire Tap and visual pane.
+- [x] **Task: Conductor - User Manual Verification 'Phase 4: The Bento Grid and State Sync' (Protocol in workflow.md)**

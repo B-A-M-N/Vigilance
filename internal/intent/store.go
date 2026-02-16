@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/crc32"
+	"log"
 	"os"
 	"strings"
 	"sync"
@@ -29,13 +30,42 @@ import (
 const (
 	DefaultTTL = 30 * time.Second
 	LogFile    = "vigilance.log"
+	MaxFrameHistory = 300 // ~30 seconds at 10fps
 )
+
+type FrameHistory struct {
+	Frames []string
+	Timestamps []int64
+	Cursor int
+}
+
+type ThoughtLog struct {
+	AgentID string `json:"agent_id"`
+	Content string `json:"content"`
+	Time    int64  `json:"time"`
+	Type    string `json:"type"`
+}
+
+type ThoughtHistory struct {
+	Logs []ThoughtLog
+	Cursor int
+}
+
+type AgentVelocity struct {
+	LastAction string
+	LastChange time.Time
+	Velocity   float64 // Changes per second
+}
 
 type Store struct {
 	mu           sync.RWMutex
 	state        models.IntentState
 	active       map[string]models.IntentPoint // Key: AgentID + ":" + ID
 	latestFrames map[string]string            // Key: AgentID, Value: Base64 frame
+	frameHistory map[string]*FrameHistory     // Key: AgentID, DVR Buffer
+	thoughtHistory *ThoughtHistory            // Global thought ring buffer
+	velocities   map[string]*AgentVelocity    // Key: AgentID, Anomaly Detection
+	emergencyBrake bool                       // Global Kill Switch
 	ttl          time.Duration
 	logFile      *os.File
 }
@@ -53,6 +83,12 @@ func NewStore() (*Store, error) {
 		},
 		active:       make(map[string]models.IntentPoint),
 		latestFrames: make(map[string]string),
+		frameHistory: make(map[string]*FrameHistory),
+		thoughtHistory: &ThoughtHistory{
+			Logs: make([]ThoughtLog, 500), // Last 500 tokens
+			Cursor: 0,
+		},
+		velocities:   make(map[string]*AgentVelocity),
 		ttl:          DefaultTTL,
 		logFile:      f,
 	}
@@ -141,6 +177,16 @@ func (s *Store) processLogEntry(generic map[string]interface{}, content []byte, 
 			if content, ok := generic["content"].(string); ok {
 				s.state.Summary = content
 			}
+		case "thought":
+			tLog := ThoughtLog{
+				AgentID: generic["agent_id"].(string),
+				Content: generic["content"].(string),
+				Time:    int64(generic["time"].(float64)),
+				Type:    generic["thought_type"].(string),
+			}
+			// Load into ring buffer (RecordThought handles mutex, but we already have it here)
+			s.thoughtHistory.Logs[s.thoughtHistory.Cursor] = tLog
+			s.thoughtHistory.Cursor = (s.thoughtHistory.Cursor + 1) % len(s.thoughtHistory.Logs)
 		}
 	} else {
 		// It's likely an IntentPoint
@@ -149,6 +195,13 @@ func (s *Store) processLogEntry(generic map[string]interface{}, content []byte, 
 			if now.Sub(p.Timestamp) < s.ttl {
 				s.active[p.AgentID+":"+p.ID] = p
 			}
+			// Reconstitute Thought History from Log
+			s.RecordThought(ThoughtLog{
+				AgentID: p.AgentID,
+				Content: fmt.Sprintf("[%s] %s: %s", p.Action, p.Label, p.Reasoning),
+				Time:    p.Timestamp.UnixMilli(),
+				Type:    "intent_point",
+			})
 		}
 	}
 }
@@ -180,12 +233,23 @@ func (s *Store) Track(point models.IntentPoint) {
 		point.ID = canonical
 	}
 
+	// 2. Anomaly Detection: Intent Velocity Analysis
+	s.detectAnomalies(&point)
+
+	// 3. Shunt to Thought History for Global Sidebar
+	s.RecordThought(ThoughtLog{
+		AgentID: point.AgentID,
+		Content: fmt.Sprintf("[%s] %s: %s", point.Action, point.Label, point.Reasoning),
+		Time:    point.Timestamp.UnixMilli(),
+		Type:    "intent_point",
+	})
+
 	// Update Active State (The HUD View)
 	key := point.AgentID + ":" + point.ID
 	s.active[key] = point
 	s.state.UpdatedAt = time.Now()
 
-	// 2. Immediate Persistence: The AOL Write
+	// 3. Immediate Persistence: The AOL Write
 	entry, err := json.Marshal(point)
 	if err == nil {
 		checksum := crc32.ChecksumIEEE(entry)
@@ -213,6 +277,95 @@ func (s *Store) startCleanupTicker() {
 		s.state.UpdatedAt = now
 		s.mu.Unlock()
 	}
+}
+
+func (s *Store) detectAnomalies(p *models.IntentPoint) {
+	v, ok := s.velocities[p.AgentID]
+	if !ok {
+		v = &AgentVelocity{LastAction: p.Action, LastChange: time.Now()}
+		s.velocities[p.AgentID] = v
+		return
+	}
+
+	if p.Action != v.LastAction {
+		now := time.Now()
+		dt := now.Sub(v.LastChange).Seconds()
+		if dt > 0 {
+			// Instantaneous velocity (changes per second)
+			v.Velocity = 1.0 / dt
+			
+			// HEURISTIC: Destructive Shift Detection
+			// If shifting from observation (read/inspect) to destruction (modify/generate) 
+			// too fast (< 100ms), trigger alert.
+			isObserving := v.LastAction == "read" || v.LastAction == "inspect"
+			isModifying := p.Action == "modify" || p.Action == "generate" || p.Action == "move"
+			
+			if isObserving && isModifying && dt < 0.1 {
+				if p.Metadata == nil { p.Metadata = make(map[string]any) }
+				p.Metadata["anomaly"] = "high_velocity_destructive_shift"
+				p.Metadata["alert"] = "TACTICAL_RED_ALERT"
+				p.Confidence = 0.1 // Force low confidence
+				fmt.Printf("[Vigilance] 🚨 ANOMALY DETECTED: Rapid destructive shift by %s\n", p.AgentID)
+			}
+		}
+		v.LastAction = p.Action
+		v.LastChange = now
+	}
+
+	// Auto-Brake: If confidence is extremely low on a destructive action, engage brake
+	if p.Confidence < 0.2 && (p.Action == "modify" || p.Action == "generate") {
+		s.emergencyBrake = true
+		if p.Metadata == nil { p.Metadata = make(map[string]any) }
+		p.Metadata["brake_status"] = "ENGAGED"
+	}
+}
+
+func (s *Store) SetEmergencyBrake(engaged bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emergencyBrake = engaged
+	log.Printf("[Vigilance] EMERGENCY_BRAKE: %v", engaged)
+}
+
+func (s *Store) IsBraked() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.emergencyBrake
+}
+
+func (s *Store) RecordThought(log ThoughtLog) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	
+	s.thoughtHistory.Logs[s.thoughtHistory.Cursor] = log
+	s.thoughtHistory.Cursor = (s.thoughtHistory.Cursor + 1) % len(s.thoughtHistory.Logs)
+
+	// 4. Persistence: Log thought to AOL
+	thoughtEvent := map[string]any{
+		"type":     "thought",
+		"agent_id": log.AgentID,
+		"content":  log.Content,
+		"time":     log.Time,
+		"thought_type": log.Type,
+	}
+	entry, _ := json.Marshal(thoughtEvent)
+	checksum := crc32.ChecksumIEEE(entry)
+	line := fmt.Sprintf("%08x %s\n", checksum, string(entry))
+	s.logFile.Write([]byte(line))
+}
+
+func (s *Store) GetThoughtHistory() []ThoughtLog {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	history := make([]ThoughtLog, 0, len(s.thoughtHistory.Logs))
+	for i := 0; i < len(s.thoughtHistory.Logs); i++ {
+		idx := (s.thoughtHistory.Cursor + i) % len(s.thoughtHistory.Logs)
+		if s.thoughtHistory.Logs[idx].Content != "" {
+			history = append(history, s.thoughtHistory.Logs[idx])
+		}
+	}
+	return history
 }
 
 func (s *Store) MapID(sourceID, targetID string) {
@@ -340,12 +493,51 @@ func (s *Store) SetLatestFrame(agentID, frame string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.latestFrames[agentID] = frame
+
+	// Update Circular DVR Buffer
+	history, ok := s.frameHistory[agentID]
+	if !ok {
+		history = &FrameHistory{
+			Frames:     make([]string, MaxFrameHistory),
+			Timestamps: make([]int64, MaxFrameHistory),
+			Cursor:     0,
+		}
+		s.frameHistory[agentID] = history
+	}
+
+	history.Frames[history.Cursor] = frame
+	history.Timestamps[history.Cursor] = time.Now().UnixMilli()
+	history.Cursor = (history.Cursor + 1) % MaxFrameHistory
 }
 
 func (s *Store) GetLatestFrame(agentID string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.latestFrames[agentID]
+}
+
+func (s *Store) GetFrameHistory(agentID string) ([]string, []int64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	history, ok := s.frameHistory[agentID]
+	if !ok {
+		return nil, nil
+	}
+
+	// Reconstruct the history in temporal order
+	frames := make([]string, 0, MaxFrameHistory)
+	timestamps := make([]int64, 0, MaxFrameHistory)
+
+	for i := 0; i < MaxFrameHistory; i++ {
+		idx := (history.Cursor + i) % MaxFrameHistory
+		if history.Frames[idx] != "" {
+			frames = append(frames, history.Frames[idx])
+			timestamps = append(timestamps, history.Timestamps[idx])
+		}
+	}
+
+	return frames, timestamps
 }
 
 func (s *Store) Clear() {

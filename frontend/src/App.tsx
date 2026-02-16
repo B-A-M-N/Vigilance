@@ -15,6 +15,7 @@
 
 import { useEffect, useState, useMemo, useRef } from 'react'
 import HybridSector from './components/HybridSector'
+import ThoughtStream from './components/ThoughtStream'
 
 interface IntentPoint {
   id: string
@@ -29,6 +30,7 @@ interface IntentPoint {
   parent_id?: string
   file?: string
   line?: number
+  metadata?: Record<string, any>
 }
 
 interface Conflict {
@@ -50,20 +52,102 @@ function App() {
   const [state, setState] = useState<IntentState>({ points: [], mappings: {}, conflicts: [], summary: '', updated_at: '' })
   const [activityMap, setActivityMap] = useState<Record<string, number>>({})
   const [frames, setFrames] = useState<Record<string, { agent_id: string, frame: string }>>({})
+  const [thoughtLogs, setThoughtLogs] = useState<{agent_id: string, content: string, time: number, type: 'wire_tap' | 'thought_stream' | 'human_override'}[]>([])
+  const [globalHighlight, setGlobalHighlight] = useState<string | null>(null)
+  const [globalDVRTimestamp, setGlobalDVRTimestamp] = useState<number | null>(null)
+  const [isBraked, setIsBraked] = useState(false)
+  const [soloAgent, setSoloAgent] = useState<string | null>(null)
   
   const lastUpdateRef = useRef<number>(0)
 
+  // Initial Sync: Fetch DVR thought history on load
   useEffect(() => {
-    // 1. WebSocket for Frames
+    const fetchHistory = async () => {
+      try {
+        const res = await fetch('/thought_history')
+        const data = await res.json()
+        setThoughtLogs(data)
+      } catch (err) {
+        console.error('Failed to fetch initial history:', err)
+      }
+    }
+    fetchHistory()
+  }, [])
+
+  // Remote Sync-Link: Relay highlight events to the backend/engine
+  useEffect(() => {
+    if (globalHighlight) {
+      fetch('/highlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_id: globalHighlight, active: true })
+      }).catch(() => {})
+    } else {
+      // Clear highlight
+      fetch('/highlight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_id: '', active: false })
+      }).catch(() => {})
+    }
+  }, [globalHighlight])
+
+  const toggleBrake = async () => {
+    try {
+      await fetch('/brake', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ engaged: !isBraked })
+      })
+      setIsBraked(!isBraked)
+    } catch (err) {
+      console.error('Failed to toggle brake:', err)
+    }
+  }
+
+  useEffect(() => {
+    // 1. WebSocket for Frames and Thought Stream
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws`)
 
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data)
-        if (data.agent_id) {
-          setFrames(prev => ({ ...prev, [data.agent_id]: data }))
-        }
+        
+        // JITTER BUFFER: 150ms delay to align WS frames with SSE state polling
+        setTimeout(() => {
+            // Handle Visual Frames
+            if (data.agent_id && data.frame) {
+              setFrames(prev => ({ ...prev, [data.agent_id]: data }))
+            }
+
+            // Handle Emergency Brake
+            if (data.type === 'emergency_brake') {
+              setIsBraked(data.engaged)
+            }
+
+            // Handle Wire Tap / Thought Stream / Override
+            if (data.type === 'wire_tap' || data.type === 'thought_stream' || data.type === 'human_override' || data.type === 'intent_point') {
+              const aid = data.agent_id || 'system'
+              
+              // REAL-TIME FOCUS: Update activity map immediately on token arrival
+              // We cap activity at 50 to prevent grid layout thrashing
+              setActivityMap(prev => ({
+                ...prev,
+                [aid]: Math.min((prev[aid] || 0) + 1, 50)
+              }))
+
+              setThoughtLogs(prev => {
+                const next = [...prev, {
+                  agent_id: aid,
+                  content: data.type === 'wire_tap' ? data.payload : data.content,
+                  time: data.time || Date.now(),
+                  type: data.type
+                }]
+                return next.slice(-100)
+              })
+            }
+        }, 150)
       } catch (err) {
         console.error('WS parse error:', err)
       }
@@ -132,20 +216,35 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 p-8 font-sans">
+    <div className={`min-h-screen transition-colors duration-500 p-8 font-sans ${isBraked ? 'bg-red-950/20' : 'bg-slate-900'} text-slate-100`}>
       <header className="mb-8 flex justify-between items-center border-b border-slate-800 pb-4">
         <div>
-          <h1 className="text-3xl font-black text-cyan-400 tracking-tighter">VIGILANCE_HUD</h1>
+          <h1 className="text-3xl font-black text-cyan-400 tracking-tighter flex items-center gap-4">
+            VIGILANCE_HUD
+            {isBraked && (
+              <span className="bg-red-600 text-white text-[10px] px-2 py-0.5 rounded animate-pulse shadow-[0_0_10px_rgba(220,38,38,0.5)]">
+                EMERGENCY_BRAKE_ENGAGED
+              </span>
+            )}
+          </h1>
           <div className="flex items-center gap-2 mt-1">
-             <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse shadow-[0_0_8px_rgba(34,197,94,0.6)]"></div>
+             <div className={`w-2 h-2 rounded-full animate-pulse shadow-lg ${isBraked ? 'bg-red-500 shadow-red-500/50' : 'bg-green-500 shadow-green-500/50'}`}></div>
              <p className="text-xs font-mono text-slate-400 uppercase tracking-widest">
                 {state.summary || 'Awaiting Mission Summary...'}
              </p>
           </div>
         </div>
-        <div className="text-right flex flex-col items-end">
-          <span className="text-[10px] font-bold font-mono text-slate-500 uppercase tracking-widest">Status: Monitoring_Live</span>
-          <span className="text-sm font-mono text-slate-300">{new Date().toLocaleTimeString()}</span>
+        <div className="text-right flex items-center gap-6">
+          <button 
+            onClick={toggleBrake}
+            className={`px-4 py-2 rounded font-black text-xs uppercase tracking-tighter transition-all duration-300 transform hover:scale-105 ${isBraked ? 'bg-red-600 text-white shadow-[0_0_15px_rgba(220,38,38,0.4)]' : 'bg-slate-800 text-red-500 border border-red-900/50 hover:bg-red-950/20'}`}
+          >
+            {isBraked ? 'Disengage Brake' : 'Emergency Brake'}
+          </button>
+          <div className="flex flex-col items-end">
+            <span className="text-[10px] font-bold font-mono text-slate-500 uppercase tracking-widest">Status: {isBraked ? 'HALTED' : 'Monitoring_Live'}</span>
+            <span className="text-sm font-mono text-slate-300">{new Date().toLocaleTimeString()}</span>
+          </div>
         </div>
       </header>
 
@@ -172,29 +271,50 @@ function App() {
         </section>
       )}
       
-      <main className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 auto-rows-[minmax(250px,auto)]">
-        {sortedPoints.length > 0 ? (
-          sortedPoints.map((p) => (
-            <div key={`${p.agent_id}-${p.id}`} className={`transition-all duration-700 ease-in-out ${getGridSpan(p.agent_id)}`}>
-               <HybridSector 
-                 label={p.label}
-                 action={p.action}
-                 confidence={p.confidence}
-                 reasoning={p.reasoning}
-                 file={p.file}
-                 line={p.line}
-                 stale={isStale(p.timestamp)}
-                 parentId={p.parent_id}
-                 frame={frames[p.agent_id]?.frame || (p.agent_type === 'Unity' ? frames['unity_vision_broadcaster']?.frame : p.agent_type === 'Blender' ? frames['blender_vision_broadcaster']?.frame : undefined)}
-               />
+      <main className="flex flex-col lg:flex-row gap-6 h-[calc(100vh-200px)]">
+        {/* Main Intent Grid */}
+        <div className="flex-grow overflow-y-auto pr-2 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-max">
+          {sortedPoints.filter(p => !soloAgent || p.agent_id === soloAgent).length > 0 ? (
+            sortedPoints.filter(p => !soloAgent || p.agent_id === soloAgent).map((p) => (
+              <div key={`${p.agent_id}-${p.id}`} className={`transition-all duration-700 ease-in-out ${soloAgent ? 'md:col-span-3 h-[600px]' : getGridSpan(p.agent_id)}`}>
+                <HybridSector 
+                  label={p.label}
+                  agentId={p.agent_id}
+                  action={p.action}
+                  confidence={p.confidence}
+                  reasoning={p.reasoning}
+                  file={p.file}
+                  line={p.line}
+                  stale={isStale(p.timestamp)}
+                  parentId={p.parent_id}
+                  metadata={p.metadata}
+                  globalHighlight={globalHighlight}
+                  onHighlightChange={setGlobalHighlight}
+                  globalDVRTimestamp={globalDVRTimestamp}
+                  onDVRChange={setGlobalDVRTimestamp}
+                  isSolo={soloAgent === p.agent_id}
+                  onSoloToggle={() => setSoloAgent(soloAgent === p.agent_id ? null : p.agent_id)}
+                  frame={frames[p.agent_id]?.frame || (p.agent_type === 'Unity' ? frames['unity_vision_broadcaster']?.frame : p.agent_type === 'Blender' ? frames['blender_vision_broadcaster']?.frame : undefined)}
+                />
+              </div>
+            ))
+          ) : (
+            <div className="col-span-full border border-dashed border-slate-700 rounded-lg p-24 flex flex-col items-center justify-center opacity-30">
+              <div className="w-16 h-16 border-4 border-slate-800 border-t-cyan-500 rounded-full animate-spin mb-6"></div>
+              <p className="text-xl font-mono text-slate-500 animate-pulse">SCANNING_FOR_INTENT_STREAMS...</p>
             </div>
-          ))
-        ) : (
-          <div className="col-span-full border border-dashed border-slate-700 rounded-lg p-24 flex flex-col items-center justify-center opacity-30">
-            <div className="w-16 h-16 border-4 border-slate-800 border-t-cyan-500 rounded-full animate-spin mb-6"></div>
-            <p className="text-xl font-mono text-slate-500 animate-pulse">SCANNING_FOR_INTENT_STREAMS...</p>
-          </div>
-        )}
+          )}
+        </div>
+
+        {/* Thought Stream Sidebar */}
+        <div className="w-full lg:w-80 flex-shrink-0 flex flex-col gap-4">
+           <ThoughtStream 
+             logs={thoughtLogs} 
+             activeHighlight={globalHighlight}
+             onHighlightChange={setGlobalHighlight}
+             activeTimestamp={globalDVRTimestamp}
+           />
+        </div>
       </main>
 
       <footer className="mt-12 pt-4 border-t border-slate-800 flex justify-between items-center text-[10px] font-mono text-slate-600 uppercase tracking-widest">

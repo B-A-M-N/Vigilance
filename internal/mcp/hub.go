@@ -12,19 +12,14 @@ import (
 
 const (
 	writeWait      = 10 * time.Second
-	maxMessageSize = 512 * 1024 // 512KB for frames
+	maxMessageSize = 2 * 1024 * 1024 // 2MB for high-fidelity frames
 )
 
 var upgrader = websocket.Upgrader{
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
+	ReadBufferSize:  4096,
+	WriteBufferSize: 4096,
 	CheckOrigin: func(r *http.Request) bool {
-		origin := r.Header.Get("Origin")
-		if origin == "" {
-			return true
-		}
-		return strings.HasPrefix(origin, "http://127.0.0.1") || 
-               strings.HasPrefix(origin, "http://127.0.0.1")
+		return true // Allow all origins for the local Command Center
 	},
 }
 
@@ -67,6 +62,9 @@ type Hub struct {
 	register   chan *Client
 	unregister chan *Client
 	mu         sync.Mutex
+
+	// High-Fidelity Vision Streaming (MJPEG)
+	frameSubs map[string]map[chan []byte]bool
 }
 
 func NewHub() *Hub {
@@ -75,6 +73,49 @@ func NewHub() *Hub {
 		broadcast:  make(chan []byte, 256), // Buffered to prevent blocking broadcasters
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
+		frameSubs:  make(map[string]map[chan []byte]bool),
+	}
+}
+
+func (h *Hub) SubscribeFrames(agentID string) chan []byte {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	ch := make(chan []byte, 10) // Buffer a few frames
+	if h.frameSubs[agentID] == nil {
+		h.frameSubs[agentID] = make(map[chan []byte]bool)
+	}
+	h.frameSubs[agentID][ch] = true
+	log.Printf("[Vigilance] Subscribed to vision stream: %s", agentID)
+	return ch
+}
+
+func (h *Hub) UnsubscribeFrames(agentID string, ch chan []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if subs, ok := h.frameSubs[agentID]; ok {
+		delete(subs, ch)
+		if len(subs) == 0 {
+			delete(h.frameSubs, agentID)
+		}
+	}
+	close(ch)
+	log.Printf("[Vigilance] Unsubscribed from vision stream: %s", agentID)
+}
+
+func (h *Hub) BroadcastFrame(agentID string, frame []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if subs, ok := h.frameSubs[agentID]; ok {
+		for ch := range subs {
+			select {
+			case ch <- frame:
+			default:
+				// Slow consumer, skip frame
+			}
+		}
 	}
 }
 

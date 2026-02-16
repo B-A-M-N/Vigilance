@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"time"
 	"vigilance/internal/intent"
+	"vigilance/internal/security"
 	"vigilance/pkg/models"
 	"vigilance/pkg/spatial"
 
@@ -37,7 +38,8 @@ You are an agent equipped with Real-time Intent Vision. To maintain alignment an
 3. DATA MINIMIZATION: Log summarized intent. DO NOT log raw prompts, full file contents, or secrets.
 4. REDACTION: The system scrubs PII/Secrets, but you are responsible for not sending them.
 5. VISUAL ALIGNMENT: Use 'get_latest_frame' to synchronize your internal belief with the physical reality of the scene (e.g., Unity/Blender).
-6. OBSERVATION: Use 'track_frame' to submit base64 visual snapshots when you perform a visual inspection or when the environment state changes significantly.
+6. OBSERVATION: Use 'track_frame' to submit base64 visual snapshots when you perform a visual inspection.
+7. COGNITIVE MAILBOX: pro-actively call 'read_signals' before any destructive or high-stakes action to check for human 'Hand of God' nudges or override tokens.
 `
 
 func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
@@ -134,8 +136,33 @@ func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
 		}
 
 		log.Printf("[Vigilance] MCP_TRACK [%s] -> %s (%s)", p.AgentID, p.Label, p.Action)
+		
+		if store.IsBraked() {
+			return mcp.NewToolResultError("Vigilance: EMERGENCY_BRAKE_ACTIVE. Tool call rejected."), nil
+		}
+
 		store.Track(p)
 		return mcp.NewToolResultText(fmt.Sprintf("Vigilance: Intent logged for %s", p.Label)), nil
+	})
+
+	// Add Emergency Brake Tool
+	s.AddTool(mcp.NewTool("emergency_brake",
+		mcp.WithDescription("Engages or disengages the global system kill-switch"),
+		mcp.WithBoolean("engaged", mcp.Description("Whether to engage the brake"), mcp.Required()),
+	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		engaged := request.GetBool("engaged", false)
+		store.SetEmergencyBrake(engaged)
+		
+		// Broadcast to UI
+		msg := map[string]any{
+			"type":    "emergency_brake",
+			"engaged": engaged,
+			"time":    time.Now().UnixMilli(),
+		}
+		data, _ := json.Marshal(msg)
+		hub.Broadcast(data)
+
+		return mcp.NewToolResultText(fmt.Sprintf("Vigilance: Emergency Brake set to %v", engaged)), nil
 	})
 
 	// Add Map ID Tool
@@ -144,6 +171,9 @@ func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
 		mcp.WithString("source_id", mcp.Description("The ID to map from"), mcp.Required()),
 		mcp.WithString("target_id", mcp.Description("The canonical ID to map to"), mcp.Required()),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if store.IsBraked() {
+			return mcp.NewToolResultError("Vigilance: EMERGENCY_BRAKE_ACTIVE. Tool call rejected."), nil
+		}
 		sid := request.GetString("source_id", "")
 		tid := request.GetString("target_id", "")
 		log.Printf("[Vigilance] MAP_ID: %s -> %s", sid, tid)
@@ -186,6 +216,29 @@ func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
 		return mcp.NewToolResultText("Vigilance: Mission summary updated"), nil
 	})
 
+	// Add Read Signals Tool (The Hand of God Listener)
+	s.AddTool(mcp.NewTool("read_signals",
+		mcp.WithDescription("Reads recent human-injected signals and override tokens from the Vigilance bus"),
+		mcp.WithString("agent_id", mcp.Description("The Agent ID to check signals for"), mcp.Required()),
+	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		aid := request.GetString("agent_id", "")
+		history := store.GetThoughtHistory()
+		
+		var signals []string
+		for _, log := range history {
+			if log.Type == "human_override" && (log.AgentID == aid || log.AgentID == "all") {
+				signals = append(signals, fmt.Sprintf("[%s] %s", time.UnixMilli(log.Time).Format("15:04:05"), log.Content))
+			}
+		}
+		
+		if len(signals) == 0 {
+			return mcp.NewToolResultText("Vigilance: No active human signals detected."), nil
+		}
+		
+		data, _ := json.Marshal(signals)
+		return mcp.NewToolResultText(fmt.Sprintf("Vigilance: Active Signals: %s", string(data))), nil
+	})
+
 	// Add Unity Command Proxy (for Tracked Execution)
 	s.AddTool(mcp.NewTool("unity_command",
 		mcp.WithDescription("Executes a command on UnityVibeBridge while tracking intent in Vigilance"),
@@ -194,6 +247,9 @@ func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
 		mcp.WithString("reasoning", mcp.Description("Why this action is being taken"), mcp.Required()),
 		mcp.WithString("params", mcp.Description("JSON encoded parameters")),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if store.IsBraked() {
+			return mcp.NewToolResultError("Vigilance: EMERGENCY_BRAKE_ACTIVE. Tool call rejected."), nil
+		}
 		action := request.GetString("action", "")
 		id := request.GetString("id", "")
 		reasoning := request.GetString("reasoning", "")
@@ -271,6 +327,9 @@ func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
 		mcp.WithString("agent_id", mcp.Description("The Agent ID providing the frame"), mcp.Required()),
 		mcp.WithString("frame", mcp.Description("The base64 encoded image data"), mcp.Required()),
 	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if store.IsBraked() {
+			return mcp.NewToolResultError("Vigilance: EMERGENCY_BRAKE_ACTIVE. Tool call rejected."), nil
+		}
 		aid := request.GetString("agent_id", "")
 		frameData := request.GetString("frame", "")
 		store.SetLatestFrame(aid, frameData)
@@ -285,6 +344,42 @@ func NewVigilanceServer(store *intent.Store, hub *Hub) *server.MCPServer {
 		
 		log.Printf("[Vigilance] MCP_FRAME from %s (%d bytes)", aid, len(frameData))
 		return mcp.NewToolResultText(fmt.Sprintf("Vigilance: Frame updated for %s", aid)), nil
+	})
+
+	// Add Track Thought Tool (The T-Junction Stream)
+	s.AddTool(mcp.NewTool("track_thought",
+		mcp.WithDescription("Streams a chunk of reasoning or internal thought to the Vigilance HUD for real-time observability"),
+		mcp.WithString("agent_id", mcp.Description("Unique Agent ID"), mcp.Required()),
+		mcp.WithString("content", mcp.Description("The text chunk or token string"), mcp.Required()),
+	), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if store.IsBraked() {
+			return mcp.NewToolResultError("Vigilance: EMERGENCY_BRAKE_ACTIVE. Tool call rejected."), nil
+		}
+		aid := request.GetString("agent_id", "")
+		content := request.GetString("content", "")
+
+		// SECURITY: Scrub tokens before streaming to the HUD
+		cleanContent := security.Scrub(content)
+
+		tTime := time.Now().UnixMilli()
+		store.RecordThought(intent.ThoughtLog{
+			AgentID: aid,
+			Content: cleanContent,
+			Time:    tTime,
+			Type:    "thought_stream",
+		})
+
+		// Broadcast to UI via Hub
+		msg := map[string]any{
+			"type":     "thought_stream",
+			"agent_id": aid,
+			"content":  cleanContent,
+			"time":     tTime,
+		}
+		data, _ := json.Marshal(msg)
+		hub.Broadcast(data)
+
+		return mcp.NewToolResultText(""), nil // Quiet return for high-frequency streaming
 	})
 
 	return s
