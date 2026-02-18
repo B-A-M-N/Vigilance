@@ -6,10 +6,10 @@ import (
 )
 
 func TestMapID_Collision(t *testing.T) {
-	os.Remove(LogFile)
-	defer os.Remove(LogFile)
+	tempFile, _ := os.CreateTemp("", "vigilance_test_collision_*.log")
+	defer os.Remove(tempFile.Name())
 
-	s, _ := NewStore()
+	s, _ := NewStore(tempFile.Name())
 	defer s.Close()
 
 	// 1. Blender maps 'Cube'

@@ -11,10 +11,10 @@ import (
 )
 
 func TestStore_Fuzz(t *testing.T) {
-	os.Remove(LogFile)
-	defer os.Remove(LogFile)
+	tempFile, _ := os.CreateTemp("", "vigilance_test_fuzz_*.log")
+	defer os.Remove(tempFile.Name())
 
-	s, err := NewStore()
+	s, err := NewStore(tempFile.Name())
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestStore_Fuzz(t *testing.T) {
 				op := rand.Intn(10)
 				switch {
 				case op < 7: // 70% Track
-					s.Track(models.IntentPoint{
+					s.Track(&models.IntentPoint{
 						ID:          fmt.Sprintf("obj-%d", rand.Intn(100)),
 						AgentID:     aid,
 						Label:       fmt.Sprintf("Fuzz Obj %d", rand.Intn(1000)),

@@ -5,14 +5,13 @@ import HybridSector from './HybridSector'
 describe('HybridSector Security', () => {
   it('escapes XSS vectors in reasoning text', () => {
     const maliciousInput = '<img src=x onerror=alert(1) />'
-    render(<HybridSector label="Attack" agentId="attack" reasoning={maliciousInput} />)
+    const { container } = render(<HybridSector label="Attack" agentId="attack" reasoning={maliciousInput} />)
     
-    // React should escape this, so we look for the text content, not the executed HTML
-    expect(screen.getByText(maliciousInput)).toBeInTheDocument()
+    // Reasoning should be rendered as text (not executable markup)
+    expect(container.textContent).toContain('alert(1)')
     
     // Verify it's not rendered as HTML
-    const container = screen.getByText(maliciousInput)
-    expect(container.innerHTML).not.toContain('<img')
+    expect(container.querySelector('img[src="x"]')).not.toBeInTheDocument()
   })
 
   it('escapes XSS vectors in labels', () => {

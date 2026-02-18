@@ -11,12 +11,13 @@ import (
 )
 
 func TestReplayLogWithIntegrity(t *testing.T) {
-	// Cleanup previous test artifacts
-	os.Remove("vigilance.log")
-	defer os.Remove("vigilance.log")
+	tempFile, _ := os.CreateTemp("", "vigilance_test_integrity_*.log")
+	tempPath := tempFile.Name()
+	tempFile.Close() // Close so we can reopen for writing or use NewStore
+	defer os.Remove(tempPath)
 
 	// 1. Create a dummy log file with checksummed content
-	f, err := os.Create("vigilance.log")
+	f, err := os.Create(tempPath)
 	if err != nil {
 		t.Fatalf("Failed to create dummy log: %v", err)
 	}
@@ -50,7 +51,7 @@ func TestReplayLogWithIntegrity(t *testing.T) {
 	f.Close()
 
 	// 2. Initialize Store
-	store, err := NewStore()
+	store, err := NewStore(tempPath)
 	if err != nil {
 		t.Fatalf("Failed to create store: %v", err)
 	}

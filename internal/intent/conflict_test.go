@@ -7,21 +7,21 @@ import (
 )
 
 func TestStore_ConflictDetection(t *testing.T) {
-	os.Remove(LogFile)
-	defer os.Remove(LogFile)
+	tempFile, _ := os.CreateTemp("", "vigilance_test_conflict_*.log")
+	defer os.Remove(tempFile.Name())
 
-	s, _ := NewStore()
+	s, _ := NewStore(tempFile.Name())
 	defer s.Close()
 
 	// 1. Agent 1 is reading Cube
-	s.Track(models.IntentPoint{
+	s.Track(&models.IntentPoint{
 		ID:      "Cube",
 		AgentID: "agent-1",
 		Action:  "read",
 	})
 
 	// 2. Agent 2 is modifying Cube (Medium Conflict)
-	s.Track(models.IntentPoint{
+	s.Track(&models.IntentPoint{
 		ID:      "Cube",
 		AgentID: "agent-2",
 		Action:  "modify",
@@ -35,7 +35,7 @@ func TestStore_ConflictDetection(t *testing.T) {
 	}
 
 	// 3. Agent 3 is also modifying Cube (High Conflict)
-	s.Track(models.IntentPoint{
+	s.Track(&models.IntentPoint{
 		ID:      "Cube",
 		AgentID: "agent-3",
 		Action:  "modify",

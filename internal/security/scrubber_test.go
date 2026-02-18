@@ -15,6 +15,9 @@ func TestScrub(t *testing.T) {
 		{"My AWS key is AKIA1234567890ABCDEF", "My AWS key is [REDACTED_SECRET]"},
 		{"Internal IP is 192.168.1.1", "Internal IP is [REDACTED_PII]"},
 		{"Long random string: a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6", "Long random string: [REDACTED_ENTROPY]"},
+		{"Log file: /home/bamn/Vigilance/internal/intent/store.go", "Log file: ./internal/intent/store.go"},
+		{"Bridge path ~/UnityVibeBridge/cmd/main.go", "Bridge path ./UnityVibeBridge/cmd/main.go"},
+		{"Windows path C:\\Users\\bamn\\project\\file.txt", "Windows path ./bamn/project/file.txt"},
 	}
 
 	for _, tt := range tests {

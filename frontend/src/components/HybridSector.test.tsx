@@ -42,13 +42,20 @@ describe('HybridSector', () => {
 
   it('renders stale data indicator when stale is true', () => {
     render(<HybridSector label="Test" agentId="test" stale={true} />)
-    expect(screen.getByText('STALE_DATA')).toBeInTheDocument()
-    expect(screen.getByText('RECONNECTING_TO_SHIM...')).toBeInTheDocument()
+    expect(screen.getByText('SIGNAL_LOST')).toBeInTheDocument()
+    expect(screen.getByText('Connection_Interrupted')).toBeInTheDocument()
+    expect(screen.getByText('Retrying_Handshake...')).toBeInTheDocument()
   })
 
   it('handles missing file and line metadata gracefully', () => {
     render(<HybridSector label="No Metadata" agentId="no-metadata" />)
     expect(screen.getByText('No Metadata')).toBeInTheDocument()
     expect(screen.queryByText('// File:')).not.toBeInTheDocument()
+  })
+
+  it('uses app-scoped live stream URL when appId is provided', () => {
+    render(<HybridSector label="Scoped Stream" appId="app-alpha" agentId="agent-7" />)
+    const stream = screen.getByAltText('Live Agent Stream') as HTMLImageElement
+    expect(stream.src).toContain('/stream/agent-7?app_id=app-alpha')
   })
 })

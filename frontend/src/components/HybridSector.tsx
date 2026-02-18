@@ -20,6 +20,7 @@ interface BoundingBox {
 
 interface HybridSectorProps {
   label: string
+  appId?: string
   agentId: string
   action?: string
   confidence?: number
@@ -38,7 +39,7 @@ interface HybridSectorProps {
   onSoloToggle?: () => void
 }
 
-const HybridSector: React.FC<HybridSectorProps> = ({ label, agentId, action, confidence, reasoning, file, line, stale, parentId, frame, metadata, globalHighlight, onHighlightChange, globalDVRTimestamp, onDVRChange, isSolo, onSoloToggle }) => {
+const HybridSector: React.FC<HybridSectorProps> = ({ label, appId, agentId, action, confidence, reasoning, file, line, stale, parentId, frame, metadata, globalHighlight, onHighlightChange, globalDVRTimestamp, onDVRChange, isSolo, onSoloToggle }) => {
   const [focusMode, setFocusMode] = useState<'split' | 'visual' | 'logic'>('split')
   const [streamMode, setStreamMode] = useState<'live' | 'snapshot' | 'dvr'>('live')
   const [isHovered, setIsHovered] = useState(false)
@@ -142,15 +143,17 @@ const HybridSector: React.FC<HybridSectorProps> = ({ label, agentId, action, con
   const fetchDvrHistory = async () => {
     setIsFetchingDvr(true)
     try {
-      const fRes = await fetch(`/frame_history?agent_id=${agentId}`)
+      const appParam = encodeURIComponent(appId || metadata?.app_id || 'default')
+      const fRes = await fetch(`/frame_history?agent_id=${encodeURIComponent(agentId)}&app_id=${appParam}`)
       const fData = await fRes.json()
       setDvrHistory(fData)
       setDvrIndex(fData.frames.length - 1)
       if (onDVRChange) onDVRChange(fData.timestamps[fData.frames.length - 1])
 
-      const iRes = await fetch(`/history`)
+      const iRes = await fetch(`/intent?app_id=${appParam}`)
       const iData = await iRes.json()
-      setDvrIntents(iData.filter((p: any) => p.agent_id === agentId))
+      const points = Array.isArray(iData?.points) ? iData.points : []
+      setDvrIntents(points.filter((p: any) => p.agent_id === agentId))
 
       setStreamMode('dvr')
     } catch (err) {
@@ -299,7 +302,7 @@ const HybridSector: React.FC<HybridSectorProps> = ({ label, agentId, action, con
             {streamMode === 'live' ? (
                 <div className="flex-grow relative overflow-hidden bg-black">
                     <img 
-                      src={`/stream/${agentId}`} 
+                      src={`/stream/${encodeURIComponent(agentId)}?app_id=${encodeURIComponent(appId || metadata?.app_id || 'default')}`}
                       className="w-full h-full object-cover opacity-90" 
                       alt="Live Agent Stream" 
                       onError={() => setStreamMode('snapshot')}
@@ -362,7 +365,7 @@ const HybridSector: React.FC<HybridSectorProps> = ({ label, agentId, action, con
         {(focusMode === 'split' || focusMode === 'logic') && (
           <div className={`relative bg-slate-900 flex flex-col transition-all duration-500 ${focusMode === 'split' ? logicWeight : 'w-full'}`}>
              <div className="absolute top-2 left-2 px-2 py-1 bg-black/50 text-[10px] uppercase font-bold text-slate-400 z-10">Logic Context</div>
-             <div className={`flex-grow p-4 pt-10 font-mono text-xs overflow-auto transition-colors duration-300 ${isHovered ? 'bg-slate-800/50 text-slate-100' : 'text-slate-400'}`}>
+             <div className={`flex-grow p-4 pt-10 font-mono text-xs overflow-auto custom-scrollbar transition-colors duration-300 ${isHovered ? 'bg-slate-800/50 text-slate-100' : 'text-slate-400'}`}>
                 {parentId && (
                     <div className="text-slate-500 mb-2 flex items-center gap-1 opacity-60">
                         <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">

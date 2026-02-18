@@ -48,12 +48,10 @@ func BenchmarkReplayLog_Massive(b *testing.B) {
 				Mappings: make(map[string]string),
 			},
 			active:  make(map[string]models.IntentPoint),
+			agentRegistry: make(map[string]models.AgentInfo),
 			ttl:     DefaultTTL,
 		}
 		
-		// Use bench file
-		os.Rename("bench_vigilance.log", LogFile)
-		s.replayLog()
-        os.Rename(LogFile, "bench_vigilance.log")
+		s.replayLog("bench_vigilance.log")
 	}
 }

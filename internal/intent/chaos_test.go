@@ -7,10 +7,10 @@ import (
 )
 
 func TestStore_ChaosDiskFull(t *testing.T) {
-	os.Remove(LogFile)
-	defer os.Remove(LogFile)
+	tempFile, _ := os.CreateTemp("", "vigilance_test_chaos_*.log")
+	defer os.Remove(tempFile.Name())
 
-	s, err := NewStore()
+	s, err := NewStore(tempFile.Name())
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -24,7 +24,7 @@ func TestStore_ChaosDiskFull(t *testing.T) {
 	}
 
 	// This should not crash, but should log to stderr
-	s.Track(p)
+	s.Track(&p)
 
 	// In-memory state should still be updated
 	state := s.GetState()

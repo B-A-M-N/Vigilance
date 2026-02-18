@@ -11,10 +11,10 @@ import (
 )
 
 func TestStore_MemoryPressure(t *testing.T) {
-	os.Remove(LogFile)
-	defer os.Remove(LogFile)
+	tempFile, _ := os.CreateTemp("", "vigilance_test_memory_*.log")
+	defer os.Remove(tempFile.Name())
 
-	s, err := NewStore()
+	s, err := NewStore(tempFile.Name())
 	if err != nil {
 		t.Fatalf("NewStore failed: %v", err)
 	}
@@ -34,7 +34,7 @@ func TestStore_MemoryPressure(t *testing.T) {
 			defer wg.Done()
 			aid := fmt.Sprintf("agent-%d", agentID)
 			for j := 0; j < iterations/numAgents; j++ {
-				s.Track(models.IntentPoint{
+				s.Track(&models.IntentPoint{
 					ID:        fmt.Sprintf("obj-%d", j%100), // High churn on 100 objects
 					AgentID:   aid,
 					Timestamp: time.Now(),

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 
 interface ThoughtLog {
+  app_id?: string
   agent_id: string
   content: string
   time: number
-  type: 'wire_tap' | 'thought_stream' | 'human_override' | 'intent_point'
+  type: 'wire_tap' | 'thought_stream' | 'human_override' | 'intent_point' | 'attention_stream' | 'system_warning'
 }
 
 interface ThoughtStreamProps {
@@ -12,12 +13,14 @@ interface ThoughtStreamProps {
   activeHighlight: string | null
   onHighlightChange: (id: string | null) => void
   activeTimestamp?: number | null
+  activeAppId?: string | null
+  enforceAppScope?: boolean
 }
 
-const ThoughtStream: React.FC<ThoughtStreamProps> = ({ logs, activeHighlight, onHighlightChange, activeTimestamp }) => {
+const ThoughtStream: React.FC<ThoughtStreamProps> = ({ logs, activeHighlight, onHighlightChange, activeTimestamp, activeAppId, enforceAppScope }) => {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [injectValue, setInjectValue] = useState('')
-  const [targetAgent, setTargetAgent] = useState<string | null>(null)
+  const [targetScope, setTargetScope] = useState<string | null>(null)
 
   useEffect(() => {
     if (activeTimestamp) {
@@ -35,21 +38,65 @@ const ThoughtStream: React.FC<ThoughtStreamProps> = ({ logs, activeHighlight, on
     }
   }, [logs, activeTimestamp])
 
+  useEffect(() => {
+    if (!enforceAppScope || !activeAppId || !targetScope) {
+      return
+    }
+    const [selectedAppID] = targetScope.split('::')
+    if (selectedAppID !== activeAppId) {
+      setTargetScope(null)
+    }
+  }, [activeAppId, enforceAppScope, targetScope])
+
   const handleInject = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!injectValue || !targetAgent) return
+    if (!injectValue || !targetScope) return
+
+    const [selectedAppID = '', selectedAgentID = ''] = targetScope.split('::')
+    if (!selectedAgentID) return
 
     try {
+      const payload: Record<string, string> = {
+        agent_id: selectedAgentID,
+        token: injectValue,
+      }
+      if (selectedAppID) {
+        payload.app_id = selectedAppID
+      }
+
       await fetch('/inject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agent_id: targetAgent, token: injectValue })
+        body: JSON.stringify(payload)
       })
       setInjectValue('')
     } catch (err) {
       console.error('Failed to inject token:', err)
     }
   }
+
+  const targetOptions = (() => {
+    const options = new Map<string, string>()
+    const scopedApp = activeAppId && activeAppId.trim().length > 0 ? activeAppId.trim() : ''
+
+    if (enforceAppScope && scopedApp) {
+      options.set(`${scopedApp}::all`, `ALL_AGENTS (${scopedApp})`)
+    } else {
+      options.set(`::all`, 'ALL_AGENTS')
+    }
+
+    logs
+      .filter(log => log.agent_id !== 'system' && log.agent_id !== 'all')
+      .forEach(log => {
+        const appID = (log.app_id && log.app_id.trim().length > 0) ? log.app_id.trim() : (scopedApp || 'default')
+        const key = `${appID}::${log.agent_id}`
+        if (!options.has(key)) {
+          options.set(key, `${log.agent_id} @ ${appID}`)
+        }
+      })
+
+    return Array.from(options.entries())
+  })()
 
   const handleLogHover = (log: ThoughtLog) => {
     // Try to extract an ID or Label from the log content (heuristic)
@@ -71,7 +118,7 @@ const ThoughtStream: React.FC<ThoughtStreamProps> = ({ logs, activeHighlight, on
       
       <div 
         ref={scrollRef}
-        className="flex-grow p-4 font-mono text-[10px] overflow-y-auto space-y-2 scrollbar-thin scrollbar-thumb-slate-800"
+        className="flex-grow p-4 font-mono text-[10px] overflow-y-auto space-y-2 scrollbar-thin custom-scrollbar"
       >
         {logs.length === 0 ? (
           <div className="h-full flex items-center justify-center opacity-20 italic">
@@ -119,14 +166,13 @@ const ThoughtStream: React.FC<ThoughtStreamProps> = ({ logs, activeHighlight, on
             <div className="flex justify-between items-center text-[8px] font-bold text-slate-500 uppercase tracking-widest">
                 <span>Hand_of_God</span>
                 <select 
-                    value={targetAgent || ''} 
-                    onChange={(e) => setTargetAgent(e.target.value)}
+                    value={targetScope || ''} 
+                    onChange={(e) => setTargetScope(e.target.value)}
                     className="bg-slate-800 border-none text-[8px] rounded px-1 outline-none text-amber-400"
                 >
                     <option value="">Select Agent</option>
-                    <option value="all" className="font-bold text-amber-500">ALL_AGENTS</option>
-                    {[...new Set(logs.map(l => l.agent_id))].filter(aid => aid !== 'system' && aid !== 'all').map(aid => (
-                        <option key={aid} value={aid}>{aid}</option>
+                    {targetOptions.map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
                     ))}
                 </select>
             </div>
@@ -139,7 +185,7 @@ const ThoughtStream: React.FC<ThoughtStreamProps> = ({ logs, activeHighlight, on
             />
             <button 
                 type="submit"
-                disabled={!injectValue || !targetAgent}
+                disabled={!injectValue || !targetScope}
                 className="w-full bg-amber-600 hover:bg-amber-500 disabled:opacity-30 disabled:hover:bg-amber-600 text-[9px] font-black uppercase py-1 rounded transition-colors"
             >
                 Execute Injection

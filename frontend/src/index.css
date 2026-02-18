@@ -3,24 +3,152 @@
 @tailwind utilities;
 
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  --vig-bg-0: 222 47% 6%;
+  --vig-bg-1: 220 39% 11%;
+  --vig-bg-2: 216 28% 16%;
+  --vig-surface: 222 32% 12%;
+  --vig-border: 195 80% 32%;
+  --vig-cyan: 188 95% 54%;
+  --vig-blue: 208 92% 58%;
+  --vig-amber: 38 95% 57%;
+  --vig-danger: 0 78% 58%;
+  --vig-text: 210 40% 96%;
+  --vig-muted: 215 20% 65%;
+
+  font-family: "Space Grotesk", "IBM Plex Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   line-height: 1.5;
   font-weight: 400;
-
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
-
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-body {
-  margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body, #root {
+    width: 100%;
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    color: hsl(var(--vig-text));
+    background:
+      radial-gradient(1000px 600px at 15% -20%, hsl(var(--vig-cyan) / 0.18), transparent 70%),
+      radial-gradient(900px 700px at 90% -30%, hsl(var(--vig-blue) / 0.2), transparent 72%),
+      linear-gradient(180deg, hsl(var(--vig-bg-1)), hsl(var(--vig-bg-0)) 55%, hsl(var(--vig-bg-0)));
+  }
+}
+
+.vigilance-atmosphere {
+  position: relative;
+  isolation: isolate;
+}
+
+.vigilance-atmosphere::before,
+.vigilance-atmosphere::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.vigilance-atmosphere::before {
+  z-index: -2;
+  background:
+    radial-gradient(500px 260px at 10% 8%, hsl(var(--vig-cyan) / 0.12), transparent 70%),
+    radial-gradient(380px 220px at 88% 16%, hsl(var(--vig-amber) / 0.09), transparent 72%);
+  animation: vig-drift 16s ease-in-out infinite alternate;
+}
+
+.vigilance-atmosphere::after {
+  z-index: -1;
+  opacity: 0.26;
+  background-image:
+    linear-gradient(to right, hsl(var(--vig-cyan) / 0.24) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--vig-cyan) / 0.24) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+@keyframes vig-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-2%, 1%, 0);
+  }
+}
+
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--vig-cyan) / 0.35) transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--vig-cyan) / 0.55),
+    hsl(var(--vig-blue) / 0.35)
+  );
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--vig-cyan) / 0.8),
+    hsl(var(--vig-blue) / 0.55)
+  );
+}
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--vig-cyan) / 0.45) transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--vig-cyan) / 0.62),
+    hsl(var(--vig-blue) / 0.36)
+  );
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    to bottom,
+    hsl(var(--vig-cyan) / 0.86),
+    hsl(var(--vig-blue) / 0.5)
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vigilance-atmosphere::before {
+    animation: none;
+  }
 }

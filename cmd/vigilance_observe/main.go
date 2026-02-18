@@ -24,7 +24,7 @@ func main() {
 
 	// 1. Capture Screenshot
 	tmpFile := fmt.Sprintf("/tmp/vigilance_obs_%d.jpg", time.Now().Unix())
-	
+
 	// Check if 'import' exists
 	_, err := exec.LookPath("import")
 	if err != nil {
@@ -53,7 +53,7 @@ func main() {
 		log.Fatalf("Failed to push frame: %v", err)
 	}
 
-	// 4. Push Intent
+	// 4. Push Intent (sync scrubbed response path)
 	intentPayload := map[string]interface{}{
 		"agent_id":   *agentID,
 		"label":      *label,
@@ -63,7 +63,7 @@ func main() {
 		"timestamp":  time.Now(),
 		"confidence": 1.0,
 	}
-	if err := postJSON(*serverURL+"/track", intentPayload); err != nil {
+	if err := postJSON(*serverURL+"/vigilance_observe?sync=true", intentPayload); err != nil {
 		log.Fatalf("Failed to push intent: %v", err)
 	}
 
