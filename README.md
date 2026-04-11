@@ -1,61 +1,93 @@
-# 👁️ Vigilance: AI Intent Observability Hub
+# Vigilance
 
-**The Command-and-Control Layer for the Vibe Ecosystem.**
+A Go-based MCP (Model Context Protocol) server for AI agent observability — real-time intent tracking, visual attention monitoring, and behavioral telemetry for AI coding workflows.
 
-Vigilance is a central hub for observing and directing AI agents. It provides a high-fidelity dashboard to monitor what an agent sees and what it is thinking in real-time, bridging the gap between 3D viewports and logical reasoning.
+## What It Does
 
-> **Status:** 🛠️ Active Development / Experimental.
-> **Proven Core:** Real-time visual frame ingestion and MJPEG "flipbook" streaming are verified and operational.
+Vigilance sits between AI agents and their tools, observing what the agent is looking at, what it's planning to do, and whether its behavior matches expectations. It provides:
 
----
+- **Real-time visual frame ingestion** — captures and streams viewport frames from Unity or Blender
+- **MJPEG streaming** — low-latency video relay with SVG overlay support for gaze frustums and bounding boxes
+- **Intent tracking** — intercepts MCP traffic to stream the AI's reasoning and planned actions
+- **Dashboard** — web-based observability interface for monitoring agent activity
 
-## 🚌 Theory of Operation
-Vigilance acts as a **Multi-Modal Flight Recorder**. Agents broadcast their visual focus and intended actions to a high-speed Go bus. This data is then synchronized and distributed to the **Analytic HUD** and **In-Engine Overlays**.
+## Architecture
 
----
+Vigilance is built in Go with a modular bridge architecture:
 
-## 🚀 Launching the Hub
+```
+unity_bridge/     Unity MCP bridge — captures viewport frames and game state
+blender_bridge/   Blender MCP bridge — captures viewport frames and scene state
+conductor/        Central orchestration — manages agent sessions and data flow
+hud/              Heads-up display — web dashboard for real-time monitoring
+frontend/         Web UI — MJPEG viewer with SVG overlay support
+pkg/              Shared libraries — MCP protocol, streaming, utilities
+```
+
+## Prerequisites
+
+- **Go 1.23+**
+- **Unity** or **Blender** (depending on which bridge you're using)
+- An MCP-compatible AI agent (Claude Code, Codex, etc.)
+
+## Building
+
+```bash
+git clone https://github.com/B-A-M-N/Vigilance.git
+cd Vigilance
+go build -o vigilance ./cmd/vigilance
+```
+
+Or use the Makefile:
+
+```bash
+make
+```
+
+## Running
+
 ```bash
 ./vigilance
 ```
-*Default Dashboard: `http://127.0.0.1:8080`*
 
----
+The dashboard is available at `http://127.0.0.1:8080`.
 
-## 🔗 Observability Channels
+### Ecosystem Mode
 
-### 1. High-Fidelity Vision (MJPEG) ✅ *PROVEN*
-The core visual relay. Supports live, low-latency streaming of Unity/Blender viewports.
-- **SVG Overlays:** Dynamic bounding boxes and gaze frustums rendered over live video.
-- **Solo Mode:** Isolate and maximize any agent for focused visual directing.
+To run the full Vibe ecosystem (Vigilance + BlenderVibeBridge + UnityVibeBridge):
 
-### 2. Cognitive Thought Tapping 🛠️ *IN DEVELOPMENT*
-Intercepts MCP protocol traffic to stream the AI's internal reasoning loop.
-- **Sync-Link:** Hovering over a line of code highlights its corresponding 3D target in the visual pane.
-- **Syntax Highlighting:** High-fidelity rendering for Python, C#, and TypeScript intent logs.
+```bash
+./start_ecosystem.sh
+```
 
-### 3. Cognitive DVR (Time-Travel) 🛠️ *EXPERIMENTAL*
-A 30-60 second circular buffer for both frames and thoughts.
-- **Temporal Sync:** The thought sidebar automatically aligns its scroll position with the visual scrubber.
-- **Instant Replay:** Review the context leading up to an anomaly or crash.
+## Bridge Setup
 
-### 4. Human Intervention (Hand of God) 🛠️ *EXPERIMENTAL*
-Bidirectional control lane for active mission steering.
-- **Emergency Brake:** A global protocol-level kill switch that halts all AI tool calls and engine movement.
-- **Signal Injection:** Nudge or redirect agents by injecting tokens directly into their cognitive stream.
+### Unity Bridge
+- Place the Unity bridge script in your Unity project
+- Configure the MCP endpoint to point to Vigilance
+- The bridge captures viewport frames and forwards them via MJPEG
 
-### 5. In-Engine HUDs 🛠️ *EXPERIMENTAL*
-Tactical overlays for Blender and Unity that show the thought stream and safety status directly in the 3D viewport.
+### Blender Bridge
+- Install the Blender bridge addon
+- Configure the MCP endpoint to point to Vigilance
+- The bridge captures 3D viewport frames and scene state
 
----
+## Key Features
 
-## 🛡️ Tactical Watchman Security
-Includes a recursive, high-performance scrubbing engine to ensure no sensitive data reaches the dashboard:
-- **Recursive Scrubbing:** Automatically redacts secrets and PII hidden deep within nested metadata structures.
-- **Entropy Detection:** Identifies and redacts random alphanumeric strings that resemble API keys.
-- **Injection Safety:** All human-injected tokens are scrubbed before broadcast.
+- **Local-first** — all data stays on your machine, no cloud dependencies
+- **Real-time streaming** — MJPEG with sub-second latency
+- **SVG overlays** — dynamic bounding boxes and attention indicators overlaid on live video
+- **PII redaction** — automatic scrubbing of secrets and sensitive data before display
+- **MCP protocol support** — integrates with any MCP-compatible agent
 
----
+## Dependencies
 
-## 🛡️ Privacy & Local-First
-All data remains local. Your screenshots, logs, and intent patterns never leave your system. Vigilance is built for those who demand total oversight without third-party exposure.
+| Package | Purpose |
+|---|---|
+| `mcp-go` | MCP server implementation |
+| `gorilla/websocket` | WebSocket connections for real-time streaming |
+| `google/uuid` | Session and agent identification |
+
+## Status
+
+Vigilance is actively developed. Core frame ingestion and MJPEG streaming are operational. Intent tracking and cognitive DVR features are in development.
